@@ -54,9 +54,9 @@ class DocumentNotice(QFrame):
             count = len(info.signatures)
             label = tr("1 firma digitale") if count == 1 else tr('{0} firme digitali', count)
             parts.append(tr("{0} nell'originale · PDF modificato", label) if modified else tr('{0} · validità non verificata', label))
-        if info.warnings:
-            parts.append(tr("Lettura metadati incompleta"))
         security = self.editor.security_report
+        if info.warnings or "invalid_metadata" in security.findings:
+            parts.append(tr("Lettura metadati incompleta"))
         if "javascript" in security.findings:
             parts.append(tr("JavaScript incorporato · esecuzione disabilitata"))
         if "attachments" in security.findings:

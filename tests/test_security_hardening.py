@@ -1,4 +1,5 @@
 """Security boundaries: hostile IPC/artifacts, provenance, quotas and recovery."""
+import errno
 import io
 import json
 import os
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from pypdf import PdfReader,PdfWriter
 
-from ape_pdf_studio.core import rpc_codec
+from ape_pdf_studio.core import provenance, rpc_codec
 from ape_pdf_studio.core.artifacts import read_artifact
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFOperationError
@@ -121,6 +122,42 @@ def test_recovery_keeps_selected_revision_after_lost_branch_acknowledgement(pdf)
         assert editor.metadata().page_count==1
         assert editor.path==accepted['revisions'][0] and not editor.can_redo
     finally:editor.close()
+
+
+@pytest.mark.skipif(os.name!='nt',reason='Windows ADS provenance')
+def test_broker_opens_pdf_on_volume_without_named_streams(pdf, tmp_path, monkeypatch):
+    original_open = Path.open
+    stream_path = Path(f"{pdf}:Zone.Identifier")
+
+    def open_file(path, *args, **kwargs):
+        if path == stream_path:
+            raise OSError(errno.EINVAL, "Unsupported named stream", str(path))
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_file)
+    monkeypatch.setattr(provenance, "_volume_lacks_named_streams", lambda path: path == pdf)
+    original = pdf.read_bytes()
+    editor = BrokerEditor(pdf)
+    try:
+        assert editor.metadata().page_count == 1
+        exported = editor.save_as(tmp_path / "copy.pdf")
+        assert read_zone(exported) is None
+    finally:
+        editor.close()
+    assert pdf.read_bytes() == original
+
+
+@pytest.mark.skipif(os.name!='nt',reason='Windows ADS provenance')
+@pytest.mark.parametrize("error_code, lacks_streams", [(errno.EINVAL, False), (errno.EACCES, True)])
+def test_zone_read_keeps_unexpected_stream_errors(pdf, monkeypatch, error_code, lacks_streams):
+    def open_stream(*args, **kwargs):
+        raise OSError(error_code, "Stream read failed")
+
+    monkeypatch.setattr(Path, "open", open_stream)
+    monkeypatch.setattr(provenance, "_volume_lacks_named_streams", lambda path: lacks_streams)
+    with pytest.raises(OSError) as captured:
+        read_zone(pdf)
+    assert captured.value.errno == error_code
 
 
 @pytest.mark.skipif(os.name!='nt',reason='Windows ADS provenance')

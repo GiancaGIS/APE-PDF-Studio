@@ -4,16 +4,109 @@ import io
 import pymupdf
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, FloatObject, NameObject, NumberObject, TextStringObject
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize
+from pypdf.generic import ArrayObject, FloatObject, NameObject, NullObject, NumberObject, TextStringObject
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize, QTimer
 from PySide6.QtPdf import QPdfDocument
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from test_gui import app
+from test_document_info import add_pdfa, add_signature
+from test_gui import app, text_pdf, window
 from test_pdf_forms import form_pdf
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.form_appearance import display_copy
 from ape_pdf_studio.core.print_source import PrintSource
 from ape_pdf_studio.ui.exports import export_page_image
+
+
+def test_gui_opens_and_renders_pdf_with_invalid_metadata(window, text_pdf, tmp_path):
+    writer = PdfWriter(clone_from=text_pdf)
+    writer.root_object[NameObject("/Metadata")] = NullObject()
+    writer.pages[0][NameObject("/Metadata")] = TextStringObject("Legacy scanner")
+    source = tmp_path / "scan.pdf"
+    writer.write(source)
+    original = source.read_bytes()
+
+    window.open_pdf(source)
+    tab = window.current
+    assert tab.editor.source == source
+    assert tab.editor.security_report.findings == ("invalid_metadata",)
+    assert tab.notice.isVisible() and "Lettura metadati incompleta" in tab.notice.text.text()
+    assert not tab.pdf.render(0, QSize(256, 384)).isNull()
+    assert "Alpha beta PDF" in tab.pdf.getAllText(0).text()
+
+    rendered = display_copy(original)
+    with PdfReader(io.BytesIO(rendered)) as reader:
+        assert "/Metadata" not in reader.root_object and "/Metadata" not in reader.pages[0]
+    print_source = PrintSource(source)
+    try:
+        with PdfReader(print_source.path()) as reader:
+            assert "/Metadata" not in reader.pages[0]
+    finally:
+        print_source.close()
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize(("signed", "pdfa", "choice"), [
+    (True, False, "Salva una copia riparata"),
+    (False, False, "Salva una copia riparata"),
+    (False, True, "Salva una copia riparata"),
+    (True, False, "Salva con nome"),
+    (True, False, "Annulla"),
+])
+def test_save_as_offers_metadata_repair_and_signature_warning(window, text_pdf, tmp_path, monkeypatch,
+                                                              signed, pdfa, choice):
+    writer = PdfWriter(clone_from=text_pdf)
+    if pdfa:
+        add_pdfa(writer)
+        writer.pages[0][NameObject("/Metadata")] = NullObject()
+    else:
+        writer.root_object[NameObject("/Metadata")] = NullObject()
+    if signed:
+        add_signature(writer)
+    source = tmp_path / "scan.pdf"
+    writer.write(source)
+    original = source.read_bytes()
+    window.open_pdf(source)
+    tab = window.current
+    assert tab.editor.source == source
+    assert bool(tab.editor.document_info.signatures) == signed
+    destination = tmp_path / "copy.pdf"
+    file_dialogs = []
+
+    def select_path(_parent, title, proposed, *_args, **_kwargs):
+        file_dialogs.append((title, proposed))
+        return str(destination), ""
+
+    original_exec = QMessageBox.exec
+    prompts = []
+
+    def select_choice(dialog):
+        prompts.append((dialog.icon(), dialog.informativeText()))
+        button = next(button for button in dialog.buttons() if button.text() == choice)
+        QTimer.singleShot(0, button.click)
+        return original_exec(dialog)
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", select_path)
+    monkeypatch.setattr(QMessageBox, "exec", select_choice)
+    window.save_as()
+
+    icon, warning = prompts[0]
+    assert icon == (QMessageBox.Icon.Warning if signed or pdfa else QMessageBox.Icon.Question)
+    assert ("invalidare le firme digitali" in warning) == signed
+    assert ("conformità PDF/A" in warning) == pdfa
+    if choice == "Annulla":
+        assert not file_dialogs and not destination.exists()
+    elif choice == "Salva con nome":
+        assert file_dialogs[0][0] == "Salva PDF con nome"
+        assert destination.read_bytes() == original
+    else:
+        assert file_dialogs[0][0] == "Salva una copia riparata"
+        with PdfReader(destination) as reader:
+            assert len(reader.pages) == 3
+            assert ("/Metadata" in reader.root_object) == pdfa
+            assert "/Metadata" not in reader.pages[0]
+        assert tab.editor.output_path == source
+    assert source.read_bytes() == original
 
 
 @pytest.mark.parametrize("rotation", (0, 90, 180, 270))

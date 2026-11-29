@@ -1111,20 +1111,55 @@ class MainWindow(QMainWindow):
 
     def save_as(self) -> None:
         if self.current:
-            self._save_as_tab(self.current)
+            self._save_as_tab(self.current, offer_repair=True)
 
-    def _save_as_tab(self, tab: DocumentTab) -> bool:
-        if not tab.finish_form(lambda: self._save_as_tab(tab)):
+    def _choose_metadata_repair(self, info) -> bool | None:
+        warnings = []
+        if info.signatures:
+            warnings.append(tr("La riparazione può invalidare le firme digitali nella copia."))
+        if info.pdfa:
+            warnings.append(tr("La riparazione può invalidare la conformità PDF/A della copia."))
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle(tr("Lettura metadati incompleta"))
+        dialog.setIcon(QMessageBox.Icon.Warning if warnings else QMessageBox.Icon.Question)
+        dialog.setText(tr("Rimuovere i riferimenti XMP difettosi dalla copia?"))
+        dialog.setInformativeText("\n".join(warnings))
+        standard = dialog.addButton(tr("Salva con nome"), QMessageBox.ButtonRole.AcceptRole)
+        repaired = dialog.addButton(tr("Salva una copia riparata"), QMessageBox.ButtonRole.ActionRole)
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        cancel.setText(tr("Annulla"))
+        dialog.setDefaultButton(standard)
+        dialog.setEscapeButton(cancel)
+        dialog.exec()
+        selected = dialog.clickedButton()
+        dialog.deleteLater()
+        if selected not in (standard, repaired):
+            return None
+        return selected == repaired
+
+    def _save_as_tab(self, tab: DocumentTab, *, offer_repair=False) -> bool:
+        if not tab.finish_form(lambda: self._save_as_tab(tab, offer_repair=offer_repair)):
             return False
-        proposed = self._choose_output_name(tab.editor.output_path, "_edited")
-        destination, _ = QFileDialog.getSaveFileName(self, tr("Salva PDF con nome"), proposed, tr("Documenti PDF (*.pdf)"), options=QFileDialog.Option.DontConfirmOverwrite)
+        repair = False
+        editor = tab.editor
+        if offer_repair and not editor.encrypted and "invalid_metadata" in editor.security_report.findings:
+            repair = self._choose_metadata_repair(editor.document_info)
+            if repair is None:
+                return False
+        proposed = self._choose_output_name(editor.output_path, "_repaired" if repair else "_edited")
+        title = tr("Salva una copia riparata") if repair else tr("Salva PDF con nome")
+        destination, _ = QFileDialog.getSaveFileName(self, title, proposed, tr("Documenti PDF (*.pdf)"), options=QFileDialog.Option.DontConfirmOverwrite)
         if not destination:
             return False
         path = self._pdf_output(destination)
+        if repair and any(same_file(path, target) for target in (editor.source, editor.output_path)):
+            QMessageBox.warning(self, tr("Operazione PDF"), tr("Scegli un altro nome per la copia riparata."))
+            return False
         if not self._output_available(path, tab) or not self._confirm_overwrite(path):
             return False
-        success = self._run(lambda: tab.editor.save_as(path), tr('PDF salvato in {0}', path),
-                            output=path, notification=tr("PDF salvato"))
+        save = editor.save_repaired_metadata_copy if repair else editor.save_as
+        success = self._run(lambda: save(path), tr('PDF salvato in {0}', path),
+                            output=path, notification=tr("Copia riparata salvata") if repair else tr("PDF salvato"))
         if success:
             self._remember_file(path)
         return success

@@ -1,8 +1,9 @@
 """Metadata edits must preserve the rest of the document and revision history."""
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NullObject, NumberObject
 
+from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.editor import PDFEditor, PDFOperationError
 
 
@@ -141,13 +142,19 @@ def test_invalid_edits_do_not_change_history(metadata_pdf, changes):
         editor.close()
 
 
-def test_bad_xmp_stays_readable_and_readonly(tmp_path):
+@pytest.mark.parametrize("metadata_kind", ["invalid_xml", "null", "dictionary"])
+def test_bad_xmp_stays_readable_and_readonly(tmp_path, metadata_kind):
     writer = PdfWriter()
     writer.add_blank_page(400, 600)
     writer.add_metadata({"/Title": "Readable title"})
-    stream = DecodedStreamObject()
-    stream.set_data(b"<invalid XML")
-    writer.root_object[NameObject("/Metadata")] = writer._add_object(stream)
+    if metadata_kind == "invalid_xml":
+        metadata = DecodedStreamObject()
+        metadata.set_data(b"<invalid XML")
+    elif metadata_kind == "null":
+        metadata = NullObject()
+    else:
+        metadata = DictionaryObject()
+    writer.root_object[NameObject("/Metadata")] = writer._add_object(metadata)
     source = tmp_path / "bad-xmp.pdf"
     writer.write(source)
     editor = PDFEditor(source)
@@ -176,3 +183,41 @@ def test_encrypted_metadata_can_be_read_but_not_changed(tmp_path):
             editor.update_metadata({"/Title": "New"})
     finally:
         editor.close()
+
+
+def test_repair_copy_preserves_valid_metadata_and_current_edits(metadata_pdf, tmp_path):
+    writer = PdfWriter(clone_from=metadata_pdf)
+    writer.pages[0][NameObject("/Metadata")] = NullObject()
+    source = tmp_path / "damaged.pdf"
+    writer.write(source)
+    original = source.read_bytes()
+    editor = BrokerEditor(source)
+    try:
+        editor.update_metadata({"/Title": "Edited title"})
+        assert editor.dirty and editor.can_undo
+        revision = editor.path
+        with pytest.raises(PDFOperationError, match="altro nome"):
+            editor.save_repaired_metadata_copy(source)
+        with pytest.raises(PDFOperationError, match="artifact path"):
+            editor.call("write_repaired_metadata_copy", tmp_path / "outside.pdf")
+
+        repaired = editor.save_repaired_metadata_copy(tmp_path / "repaired.pdf")
+        with PdfReader(repaired) as reader:
+            assert len(reader.pages) == 2
+            assert "/Metadata" not in reader.pages[0]
+            assert reader.metadata.title == "Edited title"
+            assert reader.xmp_metadata.dc_title["x-default"] == "Edited title"
+            assert reader.xmp_metadata.dc_title["fr"] == "Autre titre"
+            assert reader.outline[0].title == "Section one"
+            assert reader.attachments["notes.txt"] == [b"untouched attachment"]
+        reopened = BrokerEditor(repaired)
+        try:
+            assert "invalid_metadata" not in reopened.security_report.findings
+            assert reopened.metadata().editable
+        finally:
+            reopened.close()
+        assert editor.path == revision and editor.output_path == source
+        assert editor.dirty and editor.can_undo
+    finally:
+        editor.close()
+    assert source.read_bytes() == original

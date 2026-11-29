@@ -47,7 +47,7 @@ def installer_asset(version="1.10.0", **changes):
 
 def test_only_newer_release_exposes_matching_installer():
     data = body("v1.10.0", assets=[installer_asset(), installer_asset("1.2.3")])
-    asset = parse_release(200, data, current="1.3.1").installer
+    asset = parse_release(200, data, current="1.3.2").installer
     assert asset.sha256 == "a" * 64 and asset.size == 123
     assert asset.url == installer_asset()["browser_download_url"]
     assert parse_release(200, data, current="1.10.0").installer is None
@@ -59,10 +59,10 @@ def test_only_newer_release_exposes_matching_installer():
     {"name": "APE-PDF-Studio.msi"},
 ])
 def test_invalid_installer_keeps_manual_release_available(changes):
-    release = parse_release(200, body("v1.10.0", assets=[installer_asset(**changes)]), current="1.3.1")
+    release = parse_release(200, body("v1.10.0", assets=[installer_asset(**changes)]), current="1.3.2")
     assert release.update_available and release.installer is None
 
 
 def test_ambiguous_installer_asset_is_ignored():
-    release = parse_release(200, body("v1.10.0", assets=[installer_asset()] * 2), current="1.3.1")
+    release = parse_release(200, body("v1.10.0", assets=[installer_asset()] * 2), current="1.3.2")
     assert release.installer is None
