@@ -206,7 +206,7 @@ def test_unix_source_assets_preserve_opencv_source(tmp_path, monkeypatch, target
     monkeypatch.setattr(unix, 'ROOT', tmp_path)
     monkeypatch.setattr(prepare_release, 'project_files', lambda: [app])
 
-    stem = f'APEPDFStudio-1.3.1-{target}-x86_64'
+    stem = f'APEPDFStudio-1.3.2-{target}-x86_64'
     appimage = None
     if target == 'linux':
         image = output / f'{stem}.AppImage'
@@ -216,7 +216,7 @@ def test_unix_source_assets_preserve_opencv_source(tmp_path, monkeypatch, target
         runtime_record = {'runtime': {'sha256': 'a' * 64}}
         appimage = (None, [runtime_source], runtime_record)
 
-    unix.source_assets(output, target, '1.3.1', 'x86_64', {'recipe': {}}, appimage=appimage)
+    unix.source_assets(output, target, '1.3.2', 'x86_64', {'recipe': {}}, appimage=appimage)
 
     if target == 'linux':
         dependency_zip = output / f'{stem}-DependencySources.zip'
@@ -228,13 +228,13 @@ def test_unix_source_assets_preserve_opencv_source(tmp_path, monkeypatch, target
             assert archive.read('build-tools/appimage/build-runtime.sh') == (
                 ROOT / 'build_tools/linux/appimage/build-runtime.sh').read_bytes()
             assert b'FROM debian:bookworm-slim@sha256:' in archive.read('build-tools/appimage/Dockerfile')
-            assert b'/archive/refs/tags/v1.3.1.zip' in archive.read('README.md')
+            assert b'/archive/refs/tags/v1.3.2.zip' in archive.read('README.md')
             assert archive.read('linux-build-environment.json') == (output / f'{stem}-build-environment.json').read_bytes()
         checksums = (output / f'{stem}-SHA256SUMS.txt').read_text(encoding='ascii').splitlines()
         assert f'{prepare_release.digest(dependency_zip)}  {dependency_zip.name}' in checksums
         assert f'{prepare_release.digest(image)}  {image.name}' in checksums
     else:
-        prefix = 'APE-PDF-Studio-1.3.1/'
+        prefix = 'APE-PDF-Studio-1.3.2/'
         with zipfile.ZipFile(output / f'{stem}-Source.zip') as archive:
             assert archive.read(prefix + 'pyproject.toml') == app.read_bytes()
             assert archive.read(prefix + '.dev-deps/legal/sources/' + source.name) == source.read_bytes()
@@ -265,7 +265,7 @@ def test_appimage_checks_extracted_files_for_private_paths(tmp_path, monkeypatch
     monkeypatch.setattr(appimage, 'local_paths', lambda *_: markers)
     monkeypatch.setattr(appimage, 'file_has_local_path', lambda *_: False)
     with pytest.raises(RuntimeError, match='Local build information.*private.txt'):
-        appimage.build_appimage(bundle, output, tmp_path, '1.3.1', 'x86_64', (runtime, archives, {}), 1)
+        appimage.build_appimage(bundle, output, tmp_path, '1.3.2', 'x86_64', (runtime, archives, {}), 1)
 
 
 def test_ci_calls_existing_tools():

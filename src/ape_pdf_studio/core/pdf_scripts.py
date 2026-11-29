@@ -1,8 +1,16 @@
-"""Strip scripts and disabled URI actions from disposable render copies."""
+"""Remove disabled actions or invalid metadata references from PDF copies."""
 
 
 def strip_disabled_actions(writer):
-    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+    _clean_objects(writer, strip_actions=True)
+
+
+def repair_metadata_references(writer):
+    return _clean_objects(writer, strip_actions=False)
+
+
+def _clean_objects(writer, *, strip_actions):
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
     from .errors import PDFSecurityError
     from .localization import tr
     from .security import MAX_NODES
@@ -10,6 +18,7 @@ def strip_disabled_actions(writer):
     stack = list(writer._objects)
     seen = set()
     visited = 0
+    repaired = False
     while stack:
         visited += 1
         if visited > MAX_NODES or len(stack) > MAX_NODES:
@@ -20,7 +29,10 @@ def strip_disabled_actions(writer):
         if not isinstance(value, (DictionaryObject, ArrayObject)) or id(value) in seen:
             continue
         seen.add(id(value))
-        if isinstance(value, DictionaryObject):
+        if isinstance(value, ArrayObject):
+            stack.extend(value)
+            continue
+        if strip_actions:
             action = value.get('/S')
             action = action.get_object() if action is not None else None
             if action == '/JavaScript' or (action == '/URI' and
@@ -28,9 +40,12 @@ def strip_disabled_actions(writer):
                 # No scripts, local/relative files, or unapproved URL protocols
                 # reach PDFium. This also detaches their action chains.
                 value.clear()
-            else:
-                value.pop('/JS', None)
-                value.pop('/JavaScript', None)
-                stack.extend(value.values())
-        else:
-            stack.extend(value)
+                continue
+            value.pop('/JS', None)
+            value.pop('/JavaScript', None)
+        metadata = value.get('/Metadata')
+        if metadata is not None and not isinstance(metadata.get_object(), StreamObject):
+            value.pop('/Metadata')
+            repaired = True
+        stack.extend(value.values())
+    return repaired

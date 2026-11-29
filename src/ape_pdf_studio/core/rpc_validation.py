@@ -127,6 +127,8 @@ def result(method,value):
         integer(value['width'],1,2048);integer(value['height'],1,2048)
     elif method == 'insert_signature':
         if value is not None:raise ValueError('Invalid signature edit response')
+    elif method == 'write_repaired_metadata_copy':
+        if value is not None:raise ValueError('Invalid repaired PDF artifact response')
     elif method == 'signature_certificates':
         from .document_info import MAX_SIGNATURE_CERTIFICATES, SignatureCertificate
         if (not isinstance(value,tuple) or len(value)>MAX_SIGNATURE_CERTIFICATES

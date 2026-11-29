@@ -500,6 +500,31 @@ class PDFEditor:
         finally:
             reader.close()
 
+    def write_repaired_metadata_copy(self, artifact: Path) -> None:
+        from .pdf_scripts import repair_metadata_references
+
+        workspace = Path(self._temp.name)
+        check_budget(workspace, self.path.stat().st_size)
+        created = False
+        try:
+            with self._reader() as reader:
+                writer = PdfWriter(clone_from=reader)
+                if not repair_metadata_references(writer):
+                    raise PDFOperationError(tr("Nessun riferimento XMP da riparare nella revisione corrente."))
+                page_count = len(reader.pages)
+                with artifact.open("xb") as output:
+                    created = True
+                    writer.write(output)
+            check_budget(workspace)
+            report = check_pdf(artifact)
+            with PdfReader(artifact) as verified:
+                if len(verified.pages) != page_count or "invalid_metadata" in report.findings:
+                    raise PDFOperationError(tr("Impossibile verificare la copia riparata."))
+        except Exception:
+            if created:
+                artifact.unlink(missing_ok=True)
+            raise
+
     def paragraph_at(self, page, position):
         from .paragraph_edit import paragraph_at
         self._text_revision()

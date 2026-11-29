@@ -200,7 +200,7 @@ can run on demand on native GitHub runners and produces development artifacts.
 Source startup remains available through `bash run_linux.sh` and
 `bash run_mac.command`.
 
-## Qt PDF provenance for 1.3.1
+## Qt PDF provenance for 1.3.2
 
 The Qt PDF and Qt PDF Widgets libraries in the Windows x64 staging bundle,
 Linux amd64 `.deb` and Linux x86_64 AppImage match the libraries in the published
@@ -226,7 +226,7 @@ The archived `.tag` matches the public
 [`v6.140.0-rc` Qt WebEngine revision](https://github.com/qt/qtwebengine/tree/v6.140.0-rc).
 All 1,801 files from that revision's Git export match the corresponding files
 in the Qt source archive. The Linux build revision above comes from the SDK
-SBOM. Both prepared 1.3.1 `DependencySources.zip` files contain the source
+SBOM. Both prepared 1.3.2 `DependencySources.zip` files contain the source
 archive with the verified SHA-256.
 
 ## Verification

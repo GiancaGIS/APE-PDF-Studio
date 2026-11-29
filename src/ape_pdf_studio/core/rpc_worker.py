@@ -12,7 +12,7 @@ from ape_pdf_studio.core import rpc_codec
 
 METHODS = frozenset(('prepare_signature','insert_signature','insert_blank','add_watermark','ink','update_ink','metadata','signature_certificates','update_metadata','interactions','fill_form','rotate','create_form_fields',
     'form_design','update_form_fields','delete','move','insert_pdf','add_note','notes','update_note',
-    'add_text_markup','extract','text_at','text_boxes','replace_text','paragraph_at','paragraph_boxes',
+    'add_text_markup','extract','write_repaired_metadata_copy','text_at','text_boxes','replace_text','paragraph_at','paragraph_boxes',
     'paragraph_info','text_preview','replace_paragraph','new_paragraph_at','delete_text','apply_ocr','undo','redo'))
 
 
@@ -81,6 +81,10 @@ def main():
                         raise ValueError('Invalid signature artifact paths')
                     if method == 'insert_signature' and (len(args)!=4 or not isinstance(args[1],Path)):
                         raise ValueError('Invalid signature asset path')
+                    if method == 'write_repaired_metadata_copy' and (
+                        len(args)!=1 or not isinstance(args[0],Path) or args[0].parent!=root or args[0].suffix!='.pdf'
+                    ):
+                        raise ValueError('Invalid repaired PDF artifact path')
                     if method == 'text_preview' and (len(args) not in (4,5,6)
                             or len(args)==6 and (not isinstance(args[5],Path)
                                 or args[5].parent!=root or args[5].suffix!='.rgba')):

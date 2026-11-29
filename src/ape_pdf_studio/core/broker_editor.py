@@ -289,12 +289,31 @@ class BrokerEditor:
             return destination
         finally:artifact.unlink(missing_ok=True)
 
-    def save_as(self,destination):
+    def _save_destination(self,destination):
         if self.encrypted:
             raise PDFOperationError('I PDF protetti non possono essere risalvati con questa versione.')
         destination=user_path(destination)
         if destination.suffix.lower()!='.pdf' or not destination.parent.is_dir() or destination.resolve().is_relative_to(self._root):
             raise PDFOperationError('Scegli un file PDF esterno alla cartella di lavoro.')
+        return destination
+
+    def save_repaired_metadata_copy(self, destination):
+        with self._lock:
+            destination = self._save_destination(destination)
+            if any(same_file(destination, path) for path in (self.source, self.output_path)):
+                raise PDFOperationError(tr("Scegli un altro nome per la copia riparata."))
+            artifact = self._root / (uuid4().hex + '.pdf')
+            try:
+                self.call('write_repaired_metadata_copy', artifact)
+                self.checked_path(artifact)
+                check_budget(self._root)
+                atomic_copy(artifact, destination, artifact_root=self._root, zone=self._zone)
+                return destination
+            finally:
+                artifact.unlink(missing_ok=True)
+
+    def save_as(self,destination):
+        destination=self._save_destination(destination)
         self.checked_path(self.path)
         check_budget(self._root)
         atomic_copy(self.path,destination,artifact_root=self._root,zone=self._zone)

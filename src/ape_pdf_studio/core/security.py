@@ -32,6 +32,7 @@ FINDINGS = {
     "multimedia": "Contenuti multimediali attivi o 3D",
     "xfa": "Moduli dinamici XFA",
     "xml_entities": "Dichiarazioni DTD o entità nei metadati XML",
+    "invalid_metadata": "Riferimenti a metadati XML in formato non valido",
     "unsafe_uri": "Collegamenti a file locali o protocolli non consentiti",
     "unknown_action": "Azioni PDF non supportate dal controllo",
     "attachments": "Allegati incorporati: apertura ed esecuzione disabilitate",
@@ -40,7 +41,7 @@ FINDINGS = {
 }
 # JavaScript remains detectable and is never executed: Qt receives scrubbed
 # display copies, while all MuPDF documents use the non-scripting runtime guard.
-BLOCKED = frozenset(FINDINGS) - {"javascript", "attachments", "external_links", "local_links"}
+BLOCKED = frozenset(FINDINGS) - {"javascript", "attachments", "external_links", "local_links", "invalid_metadata"}
 
 
 @dataclass(frozen=True)
@@ -196,7 +197,10 @@ def inspect_reader(reader) -> tuple[str, ...]:
     def inspect_xml(value):
         value = resolved_scalar(value)
         if not isinstance(value, StreamObject):
-            raise PDFSecurityError(tr("stream di metadati XML non leggibile."))
+            # An invalid optional reference has no XML stream to inspect. Its
+            # object still goes through the regular traversal below.
+            found.add("invalid_metadata")
+            return
         if id(value) in checked_xml:
             return
         checked_xml.add(id(value))

@@ -350,6 +350,14 @@ def test_xml_entities_are_blocked_even_without_stream_type_and_subtype(tmp_path)
         PDFEditor(write_pdf(tmp_path, change))
 
 
+def test_non_stream_metadata_objects_still_go_through_security_checks(tmp_path):
+    def change(writer):
+        writer.root_object[NameObject("/Metadata")] = action("/Launch")
+
+    with pytest.raises(PDFSecurityError, match="avvio"):
+        security.check_pdf(write_pdf(tmp_path, change))
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_actual_stream_bytes_are_bounded_after_pypdf_removes_length(tmp_path, monkeypatch, compressed):
     def change(writer):
