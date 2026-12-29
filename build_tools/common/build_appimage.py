@@ -130,6 +130,9 @@ def build_appimage(bundle, output, stage, version, machine, runtime_inputs, jobs
     subprocess.run(['unsquashfs', '-no-progress', '-processors', str(jobs), '-offset', offset,
                     '-d', extracted, image], check=True)
     check_paths([extracted], markers)
+    from package_audit import tree
+    if tree(extracted) != tree(appdir):
+        raise RuntimeError('AppImage differs from the checked staging directory')
 
     env = {**os.environ, 'APPIMAGE_EXTRACT_AND_RUN': '1'}
     subprocess.run([image, '--ape-cli', '--help'], env=env, timeout=90, check=True, stdout=subprocess.DEVNULL)

@@ -10,7 +10,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ByteStringObject, DecodedStreamObject, DictionaryObject, NameObject
 
 from ape_pdf_studio.core.broker_editor import BrokerEditor
-from ape_pdf_studio.core.pdf_runtime import open_static_pdf
+from ape_pdf_studio.core.security.pdf_runtime import open_static_pdf
 
 
 def sample(path, operator):

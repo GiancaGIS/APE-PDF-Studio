@@ -7,7 +7,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QFileDialog
 
 from test_gui import app, text_pdf, window, wait_for
-from ape_pdf_studio.ui.document_tools import BlankPageDialog, WatermarkDialog
+from ape_pdf_studio.ui.dialogs.document_tools import BlankPageDialog, WatermarkDialog
 
 
 def draw(tab, points):

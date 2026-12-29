@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QProcess, QTimer
 
-from ..core.worker_protocol import Messages, ProtocolError, MAX_RESULT_BYTES
+from ..core.workers.worker_protocol import Messages, ProtocolError, MAX_RESULT_BYTES
 from ..core.localization import tr
 
 
@@ -34,7 +34,7 @@ class WorkerGuard:
 
     def check_output(self):
         try:
-            from ..core.private_work import tree_bytes
+            from ..core.security.private_work import tree_bytes
             if tree_bytes(Path(self.job._work.name)) > 512*1024*1024:
                 self.fail(tr("Operazione interrotta: superato il limite dei file temporanei."))
         except OSError:

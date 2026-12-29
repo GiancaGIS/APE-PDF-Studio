@@ -12,6 +12,7 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 root = Path(SPECPATH).resolve().parents[1]
 sys.path.insert(0, str(root / 'build_tools/common'))
 from release_privacy import public_tables
+from project_metadata import compiled_identity
 
 target = 'macos' if sys.platform == 'darwin' else 'linux'
 compiled = Path(os.environ['APE_UNIX_COMPILED_DIR'])
@@ -25,6 +26,7 @@ datas = [(str(root / name), 'legal') for name in ('LICENSE', 'NOTICE', 'THIRD_PA
 datas += [(str(path), 'legal') for path in sorted((root / 'licenses').glob('*.txt'))]
 datas += collect_data_files('PySide6', includes=['**/qtbase_' + lang + '.qm' for lang in ('it', 'en', 'es', 'fr')])
 datas += collect_data_files('ape_pdf_studio', includes=['locales/*.json', 'assets/*'])
+datas.append(compiled_identity(root, library))
 for package in ('PySide6', 'pypdf', 'PyMuPDF', 'pdf2docx', 'python-docx', 'cryptography'):
     datas += copy_metadata(package, recursive=True)
 

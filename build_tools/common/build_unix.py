@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 from importlib import metadata
 import json
 import os
@@ -14,13 +13,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 from xml.etree import ElementTree
 import zipfile
 
 from build_appimage import RUNTIME_RECIPE, RUNTIME_RECIPE_FILES, build_appimage, runtime_payload
 from build_opencv import source_archive, verify_bundle, verify_installed
+import package_audit
 from compile_app_modules import compile_modules
+from project_metadata import project_identity
 from release_privacy import check_mupdf_native, check_paths, local_paths, public_tar_owner
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,17 +35,11 @@ def run(*args, **kwargs):
 
 
 def version():
-    project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    value = project['project']['version']
-    tree = ast.parse((ROOT / 'src/ape_pdf_studio/__init__.py').read_text(encoding='utf-8'))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(item, ast.Name) and item.id == '__version__' for item in node.targets):
-            if ast.literal_eval(node.value) == value and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', value):
-                return value
-    raise RuntimeError('pyproject.toml and the application version do not match.')
+    return project_identity(ROOT)['version']
 
 
-def linux_package(bundle, output, stage, app_version, machine, *, skip_deb=False):
+def linux_package(bundle, output, stage, project, machine, *, skip_deb=False):
+    app_version = project['version']
     stem = f'APEPDFStudio-{app_version}-linux-{machine}'
     for name, command in (('ape-pdf-studio', ''), ('ape-pdf-cli', ' --ape-cli')):
         launcher = bundle / name
@@ -81,7 +75,7 @@ def linux_package(bundle, output, stage, app_version, machine, *, skip_deb=False
     architecture = {'x86_64': 'amd64', 'aarch64': 'arm64'}[machine]
     control.write_text(
         f'Package: {PACKAGE}\nVersion: {app_version}\nArchitecture: {architecture}\n'
-        'Maintainer: GiancaGIS\nSection: graphics\nPriority: optional\n'
+        f'Maintainer: {project["author"]}\nSection: graphics\nPriority: optional\n'
         f'Depends: libc6 (>= {libc.split()[1]}), libstdc++6, libgl1, libegl1, libx11-xcb1, libxcb-cursor0, '
         'libxkbcommon-x11-0, libxcb-icccm4, libxcb-keysyms1, libxcb-render-util0, libxcb-xkb1\n'
         'Description: APE PDF Studio\n Local PDF reading and editing application.\n',
@@ -91,7 +85,9 @@ def linux_package(bundle, output, stage, app_version, machine, *, skip_deb=False
     run('dpkg-deb', '--info', installer)
     with tempfile.TemporaryDirectory(prefix='deb-privacy-', dir=stage) as extracted:
         run('dpkg-deb', '--raw-extract', installer, extracted)
-        check_paths([Path(extracted)], local_paths())
+        check_paths([Path(extracted)], package_audit.markers())
+        if package_audit.tree(Path(extracted)) != package_audit.tree(package):
+            raise RuntimeError('Debian package differs from the checked staging directory')
 
 
 def macos_package(bundle, output, stage, app_version, machine, installer_identity):
@@ -125,10 +121,11 @@ def source_assets(output, target, app_version, machine, opencv, *, appimage=None
     import pymupdf
     from prepare_release import digest, project_files
     stem = f'APEPDFStudio-{app_version}-{target}-{machine}'
+    public = package_audit.DEPENDENCIES | {'ape-pdf-studio', 'altgraph', 'packaging', 'setuptools', 'wheel'}
     inventory = {'platform': platform.platform(), 'python': platform.python_version(), 'OpenCV': opencv,
                  'MuPDF': pymupdf.mupdf_version,
                  'environment': {dist.metadata['Name']: dist.version for dist in metadata.distributions()
-                                 if dist.metadata.get('Name')}}
+                                 if dist.name and re.sub('[-_.]+', '-', dist.name).lower() in public}}
     if appimage is not None:
         _, runtime_sources, provenance = appimage
         inventory['AppImage'] = provenance
@@ -167,6 +164,13 @@ before publishing the binaries.
             archive.write(original, prefix + '.dev-deps/legal/sources/' + original.name, zipfile.ZIP_STORED)
     checksums = [f'{digest(path)}  {path.name}' for path in sorted(output.iterdir())]
     (output / (stem + '-SHA256SUMS.txt')).write_text('\n'.join(checksums) + '\n', encoding='ascii')
+    if target == 'linux':
+        originals = {'sources/python/' + original.name: digest(original)}
+        if appimage is not None:
+            originals.update({'sources/appimage/' + path.name: digest(path) for path in runtime_sources})
+            originals.update({'build-tools/appimage/' + name: digest(RUNTIME_RECIPE / name)
+                              for name in RUNTIME_RECIPE_FILES})
+        return originals
 
 
 def build(args):
@@ -174,8 +178,8 @@ def build(args):
     expected_platform = {'linux': 'linux', 'macos': 'darwin'}[target]
     if sys.platform != expected_platform:
         raise RuntimeError(f'{target} packaging must run on its native host.')
-    if sys.version_info < (3, 11) or sys.prefix == sys.base_prefix:
-        raise RuntimeError('Use a prepared Python 3.11+ virtualenv.')
+    if sys.version_info < (3, 14) or sys.prefix == sys.base_prefix:
+        raise RuntimeError('Use a prepared Python 3.14+ virtualenv.')
     machine = platform.machine().lower()
     architectures = {'linux': {'x86_64', 'aarch64'}, 'macos': {'x86_64', 'arm64'}}
     if machine not in architectures[target]:
@@ -191,9 +195,10 @@ def build(args):
             raise RuntimeError('Missing native packaging tool: ' + tool)
 
     import pymupdf
-    from ape_pdf_studio import __version__
-    app_version = version()
-    if __version__ != app_version or pymupdf.mupdf_version != '1.28.5':
+    from ape_pdf_studio import __author__, __version__
+    project = project_identity(ROOT)
+    app_version = project['version']
+    if (__version__, __author__) != (app_version, project['author']) or pymupdf.mupdf_version != '1.28.7':
         raise RuntimeError('Prepare this checkout and corrected MuPDF with prepare_unix.sh.')
     check_mupdf_native()
     opencv = verify_installed()
@@ -212,16 +217,26 @@ def build(args):
         bundle = frozen / (APP + '.app' if target == 'macos' else 'APEPDFStudio')
         verify_bundle(bundle, opencv)
         executable = bundle / ('Contents/MacOS/APEPDFStudio' if target == 'macos' else 'APEPDFStudio')
-        check_paths([bundle], local_paths())
+        if target == 'linux':
+            search = package_audit.markers()
+            counts = package_audit.verify_bundle(bundle, stage / 'pyinstaller/APEPDFStudio-unix',
+                                                 compiled, search)
+        else:
+            check_paths([bundle], local_paths())
         run(sys.executable, ROOT / 'build_tools/checks/smoke_unix_bundle.py', executable)
         artifacts = stage / 'artifacts'
         artifacts.mkdir()
         if target == 'macos':
             macos_package(bundle, artifacts, stage, app_version, machine, args.installer_identity)
         else:
-            linux_package(bundle, artifacts, stage, app_version, machine, skip_deb=args.skip_deb)
+            linux_package(bundle, artifacts, stage, project, machine, skip_deb=args.skip_deb)
             build_appimage(bundle, artifacts, stage, app_version, machine, appimage, args.jobs)
-        source_assets(artifacts, target, app_version, machine, opencv, appimage=appimage)
+        originals = source_assets(artifacts, target, app_version, machine, opencv, appimage=appimage)
+        if target == 'linux':
+            package_audit.verify_portable(next(artifacts.glob('*.tar.gz')), bundle)
+            check_paths(list(artifacts.glob('*.json')), search)
+            package_audit.verify_assets(artifacts, search, originals)
+            package_audit.write_report('linux', counts, artifacts.iterdir())
         destination = ROOT / 'dist' / target
         destination.mkdir(parents=True, exist_ok=True)
         for path in sorted(artifacts.iterdir()):

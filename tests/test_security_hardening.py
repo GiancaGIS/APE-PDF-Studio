@@ -10,14 +10,15 @@ from types import SimpleNamespace
 import pytest
 from pypdf import PdfReader,PdfWriter
 
-from ape_pdf_studio.core import provenance, rpc_codec
-from ape_pdf_studio.core.artifacts import read_artifact
+from ape_pdf_studio.core.security import provenance
+from ape_pdf_studio.core.workers import rpc_codec
+from ape_pdf_studio.core.security.artifacts import read_artifact
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.private_work import PrivateDirectory,cleanup_stale,tree_bytes,check_budget
-from ape_pdf_studio.core.provenance import read_zone
-from ape_pdf_studio.core.vector_protocol import validate
-from ape_pdf_studio.core.worker_protocol import Messages,ProtocolError
+from ape_pdf_studio.core.security.private_work import PrivateDirectory,cleanup_stale,tree_bytes,check_budget
+from ape_pdf_studio.core.security.provenance import read_zone
+from ape_pdf_studio.core.workers.vector_protocol import validate
+from ape_pdf_studio.core.workers.worker_protocol import Messages,ProtocolError
 
 
 @pytest.fixture
@@ -83,7 +84,7 @@ def test_progress_protocol_is_bounded_and_schema_checked():
 
 
 def test_private_quota_and_cleanup_preserve_live_leases(monkeypatch):
-    import ape_pdf_studio.core.private_work as module
+    import ape_pdf_studio.core.security.private_work as module
     with PrivateDirectory() as folder:
         path=Path(folder);(path/'bounded.bin').write_bytes(b'x'*16)
         cleanup_stale(max_age=-1)

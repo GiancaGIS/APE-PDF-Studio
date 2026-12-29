@@ -10,8 +10,8 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject
 
-from ape_pdf_studio.core.shell_worker import REQUEST, RESPONSE, render
-from ape_pdf_studio.core.worker_process import worker_command
+from ape_pdf_studio.core.workers.shell_worker import REQUEST, RESPONSE, render
+from ape_pdf_studio.core.workers.worker_process import worker_command
 
 
 @pytest.fixture

@@ -7,15 +7,16 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
 from test_gui import app, wait_for
-from test_updates_gui import Network, release
+from test_updates_gui import NEXT_VERSION, Network, release
+from ape_pdf_studio import __version__
 from ape_pdf_studio.core.updates import RELEASES_URL
 from ape_pdf_studio.ui.main_window import MainWindow
-from ape_pdf_studio.ui.updates_dialog import UpdatesDialog
+from ape_pdf_studio.ui.updates.updates_dialog import UpdatesDialog
 
 
 @pytest.fixture
 def window(app, monkeypatch):
-    monkeypatch.setattr("ape_pdf_studio.ui.update_checker.QNetworkAccessManager", Network)
+    monkeypatch.setattr("ape_pdf_studio.ui.updates.update_checker.QNetworkAccessManager", Network)
     widget = MainWindow()
     widget.show()
     yield widget
@@ -44,7 +45,7 @@ def test_startup_is_deferred_once_and_toast_requires_browser_click(window, monke
     wait_for(lambda: bool(window.update_checker.network.requests))
     window.update_checker.network.replies[-1].deliver(release())
     toast = window.update_toast
-    assert toast.isVisible() and "1.10.0" in toast.filename.text()
+    assert toast.isVisible() and NEXT_VERSION in toast.filename.text()
     assert toast.title.text() == "Aggiornamento disponibile"
     assert toast.filename.textFormat() == Qt.TextFormat.PlainText
     assert app.focusWidget() is focus
@@ -52,12 +53,12 @@ def test_startup_is_deferred_once_and_toast_requires_browser_click(window, monke
     window.schedule_update_check()
     assert len(window.update_checker.network.requests) == 1
     toast.release_button.click()
-    assert opened == [RELEASES_URL + "/tag/v1.10.0"]
+    assert opened == [RELEASES_URL + "/tag/v" + NEXT_VERSION]
     assert not toast.isVisible()
 
 
 @pytest.mark.parametrize("status,body,error", [
-    (200, release("v1.2.0"), QNetworkReply.NetworkError.NoError),
+    (200, release("v" + __version__), QNetworkReply.NetworkError.NoError),
     (200, release("v1.0.0"), QNetworkReply.NetworkError.NoError),
     (404, b"{}", QNetworkReply.NetworkError.ContentNotFoundError),
     (403, b"{}", QNetworkReply.NetworkError.ContentAccessDenied),

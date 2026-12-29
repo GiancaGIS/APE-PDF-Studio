@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from ..core.user_paths import user_path, same_file
-from .. import __version__
+from .. import __author__, __version__
 
-from PySide6.QtCore import QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -31,27 +31,30 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.editor import PDFOperationError, PDFPasswordRequired, parse_page_range
-from .document_tab import DocumentTab
-from .document_tabs import DocumentTabs
+from .viewer.document_tab import DocumentTab
+from .viewer.document_tabs import DocumentTabs
 from .exports import DocxExportJob, export_page_image
-from .compression import CompressionDialog, CompressedPdfExportJob
+from .dialogs.compression import CompressionDialog, CompressedPdfExportJob
 from .icons import application_icon, icon
-from .page_number import PageNumberEdit
-from .settings_dialog import SettingsDialog
+from .tool_grid import grid_button
+from .viewer.page_number import PageNumberEdit
+from .dialogs.settings_dialog import SettingsDialog
 from .theme import DEFAULT_MODE, DEFAULT_THEME, apply_theme, normalize_mode, normalize_theme, theme_color
 from .toast import CompletionToast, UpdateToast
-from .content_dialogs import NoteDialog, TextEditDialog
-from .split_dialog import SplitDialog
-from .document_tools import BlankPageDialog, WatermarkDialog, EditProgress
-from .print_dialog import PrintDialog
-from .ocr import OcrDialog, OcrJob
+from .dialogs.content_dialogs import NoteDialog, TextEditDialog
+from .dialogs.split_dialog import SplitDialog
+from .dialogs.document_tools import BlankPageDialog, WatermarkDialog, EditProgress
+from .dialogs.attachments_dialog import AttachmentsDialog
+from .printing.dialog import PrintDialog
+from .dialogs.ocr import OcrDialog, OcrJob
 from .language import configure_language
-from .licenses_dialog import LicensesDialog, software_disclaimer
-from .updates_dialog import UpdatesDialog
-from .update_checker import UpdateChecker
-from .update_installer import UpdateInstaller
-from ..core.pdf_links import allowed_url
-from ..core.localization import DEFAULT_LANGUAGE, normalize_language, tr
+from .dialogs.licenses_dialog import LicensesDialog, software_disclaimer
+from .updates.updates_dialog import UpdatesDialog
+from .updates.update_checker import UpdateChecker
+from .updates.update_installer import UpdateInstaller
+from ..core.security.pdf_links import allowed_url
+from ..core.localization import normalize_language, tr
+from ..preferences import application_settings, saved_language
 from ..core.updates import AUTO_INSTALL_KEY
 from ..core.windows_update import installation_scope
 
@@ -60,9 +63,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("APEMainWindow")
-        # Keep the original preference namespace across the product rename.
-        self.settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "APEX", "PDF Studio")
-        self.language_name = configure_language(QApplication.instance(), self.settings.value("ui/language", DEFAULT_LANGUAGE))
+        self.settings = application_settings()
+        self.language_name = configure_language(QApplication.instance(), saved_language(self.settings))
         self.appearance_mode = normalize_mode(self.settings.value("ui/appearance", DEFAULT_MODE))
         self.theme_name = apply_theme(QApplication.instance(), self.settings.value("ui/theme", DEFAULT_THEME),
                                       self.appearance_mode)
@@ -156,11 +158,17 @@ class MainWindow(QMainWindow):
         button.setMinimumHeight(40)
         button.setObjectName("Primary")
         button.setProperty("glyph", "open")
+        button.setIconSize(QSize(21, 21))
         button.setIcon(icon("open", theme_color("on_accent")))
         button.clicked.connect(self.open_dialog)
         layout.addWidget(title)
         layout.addWidget(caption)
         layout.addWidget(button)
+        create = QPushButton(icon("image"), tr("Crea PDF da immagini…"))
+        create.setIconSize(QSize(20, 20))
+        create.setProperty("glyph", "image")
+        create.clicked.connect(lambda: self.a_create_images.trigger())
+        layout.addWidget(create)
         self.recent_layout = QVBoxLayout()
         self.recent_layout.setSpacing(4)
         layout.addLayout(self.recent_layout)
@@ -209,7 +217,18 @@ class MainWindow(QMainWindow):
 
     def _build_actions(self) -> None:
         self.a_settings = self._action(tr("Preferenze…"), self.show_settings, "Ctrl+,")
+        self.a_updates = self._action(tr("Verifica aggiornamenti…"), self.show_updates)
+        self.a_about = self._action(tr("Informazioni"), self.about)
+        self.a_licenses = self._action(tr("Licenze e codice sorgente"), self.show_licenses)
         self.a_open = self._action(tr("Apri PDF…"), self.open_dialog, "Ctrl+O")
+        from .dialogs.picture_tools import create_pdf
+        self.a_create_images = self._action(tr("Crea PDF da immagini…"), lambda: create_pdf(self))
+        self.a_organize = self._action(tr("Organizza pagine"), lambda: self.page_tool("organize"), edit=True)
+        self.a_number = self._action(tr("Numera pagine"), lambda: self.page_tool("number_pages"), edit=True)
+        self.a_bookmarks = self._action(tr("Gestisci segnalibri"), lambda: self.page_tool("update_bookmarks"), edit=True)
+        self.a_image = self._action(tr("Inserisci immagine"), lambda: self.page_tool("image"), edit=True)
+        self.a_stamp = self._action(tr("Inserisci timbro"), lambda: self.page_tool("stamp"), edit=True)
+        self.a_edit_image = self._action(tr("Modifica immagine"), lambda: self.page_tool("edit_picture"), edit=True)
         self.a_close = self._action(tr("Chiudi scheda"), self.close_current, "Ctrl+W", doc=True)
         self.a_save = self._action(tr("Salva con nome…"), self.save_as, "Ctrl+Shift+S", edit=True)
         self.a_save_current = self._action(tr("Salva"), self.save, "Ctrl+S", edit=True)
@@ -228,17 +247,21 @@ class MainWindow(QMainWindow):
         self.a_up = self._action(tr("Sposta pagina su"), lambda: self._edit("move", self.current.page, -1), edit=True)
         self.a_down = self._action(tr("Sposta pagina giù"), lambda: self._edit("move", self.current.page, 1), edit=True)
         self.a_insert = self._action(tr("Inserisci altro PDF…"), self.insert_pdf, edit=True)
+        self.a_attachments = self._action(tr("Allegati PDF…"), self.manage_attachments, edit=True)
         self.a_blank = self._action(tr('Inserisci pagina bianca…'), self.insert_blank, edit=True)
         self.a_watermark = self._action(tr('Aggiungi filigrana…'), self.add_watermark, edit=True)
         self.a_signature = self._action(tr('Aggiungi firma da immagine…'), lambda: self.current.signature.choose(), edit=True)
         self.a_draw = self._action(tr('Disegna a mano libera'), lambda: self.current.ink.toggle(), edit=True)
         self.a_draw.setCheckable(True)
+        self.a_measure = self._action(tr("Misura"), lambda: self.current.measurements.toggle(), "Ctrl+Shift+M", doc=True)
+        self.a_measure.setCheckable(True)
         self.a_note = self._action(tr("Aggiungi nota…"), self.add_note, "Ctrl+M", edit=True)
         self.a_edit_text = self._action(tr("Modifica testo…"), lambda: self.current.inline_text.toggle(), edit=True)
         self.a_edit_text.setCheckable(True)
         self.a_ocr = self._action(tr("Riconosci testo (OCR)…"), self.recognize_text, edit=True)
         self.a_form = self._action(tr("Compila modulo"), self.fill_form, "Ctrl+Shift+F", doc=True)
         self.a_prepare_form = self._action(tr("Prepara modulo…"), self.prepare_form, doc=True)
+        self.a_detect_form = self._action(tr("Riconosci campi nella pagina"), self.detect_form, edit=True)
         self.a_prev = self._action(tr("Pagina precedente"), lambda: self._navigate(-1), "PgUp", doc=True)
         self.a_next = self._action(tr("Pagina successiva"), lambda: self._navigate(+1), "PgDown", doc=True)
         self.a_zoom_in = self._action(tr("Ingrandisci"), lambda: self.current.zoom_in(), "Ctrl++", doc=True)
@@ -258,11 +281,18 @@ class MainWindow(QMainWindow):
         self.a_reunite_tabs = self._action(tr("Riunisci tutte le schede"), self.tabs.reunite)
         self.a_info = self._action(tr("Proprietà documento…"), lambda: self.current.notice.show_details(), "Ctrl+I", doc=True)
         icon_names = {"open": "open", "save_current": "save", "save": "save", "print": "print", "undo": "undo", "redo": "redo",
-                      "rotate": "rotate", "delete": "delete", "note": "note", "copy": "copy", "edit_text": "edit_text",
+                      "rotate": "rotate_right", "rotate_ccw": "rotate", "up": "up", "down": "down",
+                      "delete": "delete", "note": "note", "copy": "copy", "edit_text": "edit_text",
                       "highlight": "highlight", "underline": "underline", "insert": "insert", "extract": "extract", "split": "split",
-                      "blank": "insert", "watermark": "watermark", "draw": "draw", "signature": "signature",
+                      "blank": "blank", "watermark": "watermark", "draw": "draw", "signature": "signature", "attachments": "attachment",
+                      "settings": "tools", "close": "close", "export_docx": "extract",
+                      "exit": "exit", "reunite_tabs": "reunite", "updates": "updates", "about": "info", "licenses": "form",
+                      "organize": "organize", "number": "number", "bookmarks": "bookmark", "stamp": "stamp",
+                      "image": "image", "edit_image": "edit_image", "create_images": "image", "export_image": "image",
+                      "ocr": "ocr", "form": "form", "prepare_form": "prepare_form", "detect_form": "search",
+                      "export_compressed": "compress", "measure": "measure_distance",
                       "prev": "prev", "next": "next", "zoom_out": "minus", "zoom_in": "plus",
-                      "fit_width": "width", "fit_page": "page", "find": "search", "find_prev": "up", "find_next": "down", "sidebar": "sidebar", "info": "info"}
+                      "fit_width": "width", "fit_page": "fit_page", "find": "search", "find_prev": "up", "find_next": "down", "sidebar": "sidebar", "info": "info"}
         for name, glyph in icon_names.items():
             action = getattr(self, "a_" + name)
             action.setProperty("glyph", glyph)
@@ -274,31 +304,36 @@ class MainWindow(QMainWindow):
             action.setIconText(text)
 
     def _build_menus(self) -> None:
-        menu_file = self.menuBar().addMenu(tr("File"))
-        for a in (self.a_open, self.a_close, self.a_save_current, self.a_save, self.a_extract, self.a_split, self.a_print, self.a_info, self.a_exit):
-            menu_file.addAction(a)
-        exports = QMenu(tr("Esporta"), menu_file)
+        def menu(title, *groups, parent=None):
+            result = (parent or self.menuBar()).addMenu(title)
+            for i, group in enumerate(groups):
+                if i:
+                    result.addSeparator()
+                result.addActions(group)
+            return result
+
+        file = menu(tr("File"), [self.a_open, self.a_create_images, self.a_close],
+                    [self.a_save_current, self.a_save], [self.a_print, self.a_info], [self.a_exit])
+        exports = QMenu(tr("Esporta"), file)
         exports.addActions([self.a_export_compressed, self.a_export_image, self.a_export_docx])
-        menu_file.insertMenu(self.a_info, exports)
-        menu_edit = self.menuBar().addMenu(tr("Modifica"))
-        for a in (self.a_undo, self.a_redo, self.a_rotate, self.a_rotate_ccw,
-                  self.a_delete, self.a_up, self.a_down, self.a_insert, self.a_blank, self.a_watermark, self.a_draw, self.a_signature, self.a_note,
-                  self.a_copy, self.a_highlight, self.a_underline, self.a_edit_text, self.a_ocr, self.a_form,self.a_prepare_form):
-            menu_edit.addAction(a)
-        menu_view = self.menuBar().addMenu(tr("Visualizza"))
-        for a in (self.a_prev, self.a_next, self.a_zoom_in, self.a_zoom_out,
-                  self.a_fit_width, self.a_fit_page, self.a_vector, self.a_find, self.a_sidebar,
-                  self.a_find_prev, self.a_find_next):
-            menu_view.addAction(a)
-        menu_view.addSeparator()
-        menu_view.addAction(self.a_reunite_tabs)
-        settings_menu = self.menuBar().addMenu(tr("Impostazioni"))
-        settings_menu.addAction(self.a_settings)
-        help_menu = self.menuBar().addMenu(tr("Aiuto"))
-        self.a_updates = self._action(tr("Verifica aggiornamenti…"), self.show_updates)
-        help_menu.addAction(self.a_updates)
-        help_menu.addAction(self._action(tr("Informazioni"), self.about))
-        help_menu.addAction(self._action(tr("Licenze e codice sorgente"), self.show_licenses))
+        file.insertMenu(self.a_print, exports)
+        menu(tr("Modifica"), [self.a_undo, self.a_redo, self.a_copy],
+             [self.a_edit_text, self.a_image, self.a_edit_image])
+        view = menu(tr("Visualizza"), [self.a_prev, self.a_next],
+                    [self.a_find, self.a_find_prev, self.a_find_next],
+                    [self.a_sidebar, self.a_reunite_tabs, self.a_vector])
+        zoom = QMenu(tr("Zoom"), view)
+        zoom.addActions([self.a_zoom_in, self.a_zoom_out, self.a_fit_width, self.a_fit_page])
+        view.insertMenu(self.a_prev, zoom)
+        pages = menu(tr("Pagine"), [self.a_organize, self.a_blank, self.a_insert],
+                     [self.a_extract, self.a_split], [self.a_number, self.a_bookmarks])
+        menu(tr("Pagina corrente"), [self.a_rotate_ccw, self.a_rotate], [self.a_up, self.a_down],
+             [self.a_delete], parent=pages)
+        menu(tr("Annota"), [self.a_highlight, self.a_underline], [self.a_draw, self.a_note, self.a_stamp])
+        menu(tr("Moduli"), [self.a_form], [self.a_prepare_form, self.a_detect_form])
+        menu(tr("Strumenti"), [self.a_measure, self.a_ocr, self.a_export_compressed],
+             [self.a_signature, self.a_watermark, self.a_attachments], [self.a_settings])
+        menu(tr("Aiuto"), [self.a_updates], [self.a_about, self.a_licenses])
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar(tr("Documento"), self)
@@ -307,14 +342,14 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         toolbar.setFloatable(False)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        toolbar.setIconSize(QSize(17, 17))
+        toolbar.setIconSize(QSize(20, 20))
         self.addToolBar(toolbar)
         toolbar.addAction(self.a_sidebar)
         toolbar.addAction(self.a_open)
-        toolbar.widgetForAction(self.a_open).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.a_open.setIconText(tr("Apri"))
         save = QToolButton()
         save.setObjectName("PrimaryTool")
+        save.setIconSize(toolbar.iconSize())
         save.setDefaultAction(self.a_save_current)
         save.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         save.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
@@ -328,36 +363,35 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.a_redo)
         toolbar.addAction(self.a_edit_text)
         self.a_edit_text.setIconText(tr("Modifica testo"))
-        toolbar.widgetForAction(self.a_edit_text).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toolbar.addAction(self.a_draw)
-        self.a_draw.setIconText(tr('Disegna'))
-        toolbar.widgetForAction(self.a_draw).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.annotate_button = QToolButton()
-        self.annotate_button.setText(tr("Annota"))
-        self.annotate_button.setIcon(icon("highlight"))
-        self.annotate_button.setProperty("glyph", "highlight")
-        self.annotate_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.annotate_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        annotations = QMenu(self.annotate_button)
-        annotations.addActions([self.a_copy, self.a_highlight, self.a_underline, self.a_note, self.a_edit_text, self.a_ocr, self.a_form])
-        annotations.addAction(self.a_prepare_form)
-        annotations.addActions([self.a_draw, self.a_signature, self.a_watermark])
-        self.annotate_button.setMenu(annotations)
+        self._label_buttons = [toolbar.widgetForAction(a) for a in (self.a_open, self.a_edit_text)]
+        self._fit_toolbar()
+        toolbar.addSeparator()
+        self.annotate_button = grid_button(tr("Annota"), "highlight", [
+            (tr("Testo"), [(self.a_copy, tr("Copia")), (self.a_highlight, tr("Evidenzia")),
+                           (self.a_underline, tr("Sottolinea"))]),
+            (tr("Annotazioni"), [(self.a_draw, tr("Disegna")), (self.a_note, tr("Nota")),
+                                 (self.a_stamp, tr("Timbro"))]),
+        ])
+        self.pages_button = grid_button(tr("Pagine"), "organize", [
+            (tr("Composizione"), [(self.a_organize, tr("Organizza")), (self.a_blank, tr("Pagina bianca")),
+                                  (self.a_insert, tr("Inserisci PDF"))]),
+            (tr("Pagina corrente"), [(self.a_rotate_ccw, tr("Ruota a sinistra")), (self.a_rotate, tr("Ruota a destra")),
+                                     (self.a_delete, tr("Elimina")), (self.a_up, tr("Sposta su")),
+                                     (self.a_down, tr("Sposta giù")), (self.a_extract, tr("Estrai"))]),
+            (tr("Documento"), [(self.a_number, tr("Numera")), (self.a_bookmarks, tr("Segnalibri")),
+                               (self.a_split, tr("Dividi PDF"))]),
+        ])
+        self.tools_button = grid_button(tr("Strumenti"), "tools", [
+            (tr("Contenuto"), [(self.a_measure, tr("Misura")), (self.a_ocr, tr("OCR")), (self.a_image, tr("Inserisci immagine")),
+                               (self.a_edit_image, tr("Modifica immagine"))]),
+            (tr("Moduli e firma"), [(self.a_form, tr("Compila")), (self.a_prepare_form, tr("Prepara modulo")),
+                                   (self.a_signature, tr("Firma"))]),
+            (tr("Documento"), [(self.a_export_compressed, tr("Comprimi PDF")),
+                               (self.a_watermark, tr("Filigrana")), (self.a_attachments, tr("Allegati"))]),
+        ])
         self.annotate_control = toolbar.addWidget(self.annotate_button)
-        self.pages_button = QToolButton()
-        self.pages_button.setText(tr("Pagine"))
-        self.pages_button.setIcon(icon("page"))
-        self.pages_button.setProperty("glyph", "page")
-        self.pages_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.pages_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        pages = QMenu(self.pages_button)
-        pages.addActions([self.a_rotate, self.a_rotate_ccw])
-        pages.addSeparator()
-        pages.addActions([self.a_up, self.a_down, self.a_delete])
-        pages.addSeparator()
-        pages.addActions([self.a_blank, self.a_insert, self.a_watermark, self.a_extract, self.a_split, self.a_export_image])
-        self.pages_button.setMenu(pages)
         self.pages_control = toolbar.addWidget(self.pages_button)
+        self.tools_control = toolbar.addWidget(self.tools_button)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
@@ -368,6 +402,17 @@ class MainWindow(QMainWindow):
         self.render_state.setObjectName("DocumentState")
         self.render_state.setToolTip(tr("Resa della pagina corrente. Visualizza → Preferisci resa vettoriale per cambiare modalità."))
         self.statusBar().addPermanentWidget(self.render_state)
+
+    def _fit_toolbar(self):
+        style = (Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < 1024
+                 else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        for button in self._label_buttons:
+            button.setToolButtonStyle(style)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_label_buttons"):
+            self._fit_toolbar()
 
     def _build_navigation(self):
         footer = QToolBar(tr("Pagine"), self)
@@ -389,7 +434,7 @@ class MainWindow(QMainWindow):
         def button(action):
             widget = QToolButton()
             widget.setDefaultAction(action)
-            widget.setIconSize(QSize(17, 17))
+            widget.setIconSize(QSize(19, 19))
             row.addWidget(widget)
         button(self.a_prev)
         self.page_spin = PageNumberEdit()
@@ -411,6 +456,8 @@ class MainWindow(QMainWindow):
         row.addWidget(self.zoom_combo)
         button(self.a_zoom_in)
         fit = QToolButton()
+        fit.setObjectName("ToolGroupButton")
+        fit.setIconSize(QSize(19, 19))
         fit.setIcon(icon("width"))
         fit.setProperty("glyph", "width")
         fit.setToolTip(tr("Adatta larghezza o pagina"))
@@ -448,36 +495,18 @@ class MainWindow(QMainWindow):
             self.zoom_combo.setToolTip("Zoom" + suffix + " (25–500%)")
 
     def _build_searchbar(self) -> None:
-        toolbar = QToolBar(tr("Ricerca"), self)
-        toolbar.setObjectName("SearchBar")
-        self.search_toolbar = toolbar
-        toolbar.setMovable(False)
-        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        toolbar.setIconSize(QSize(16, 16))
-        self.addToolBar(toolbar)
-        self.insertToolBarBreak(toolbar)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Cerca nel documento…"))
-        self.search.setMinimumWidth(180)
-        self.search.setMaximumWidth(320)
-        self.search.setClearButtonEnabled(True)
+        from .viewer.search_bar import SearchBar
+        self.search_toolbar = SearchBar(self)
+        self.search = self.search_toolbar.field
+        self.search_status = self.search_toolbar.status
         self.search.textChanged.connect(self._search_changed)
-        self.search.returnPressed.connect(lambda: self._search_step(1))
-        toolbar.addWidget(self.search)
-        self.search_status = QLabel(tr("Scrivi per cercare"))
-        toolbar.addWidget(self.search_status)
-        toolbar.addAction(self.a_find_prev)
-        toolbar.addAction(self.a_find_next)
-        close = QToolButton()
-        close.setIcon(icon("close"))
-        close.setProperty("glyph", "close")
-        close.setToolTip(tr("Chiudi ricerca"))
-        close.clicked.connect(self.close_search)
-        toolbar.addWidget(close)
-        shortcut = QShortcut(QKeySequence("Esc"), toolbar)
-        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        shortcut.activated.connect(self.close_search)
-        toolbar.hide()
+        self._advanced_find = QShortcut(QKeySequence("Ctrl+Alt+F"), self)
+        self._advanced_find.activated.connect(self._show_search_options)
+
+    def _show_search_options(self):
+        if self.current:
+            self.focus_search()
+            self.search_toolbar.options_menu()
 
     @property
     def current(self) -> DocumentTab | None:
@@ -487,7 +516,7 @@ class MainWindow(QMainWindow):
     def show_settings(self):
         dialog = SettingsDialog(self.theme_name, self,
                                 appearance_mode=self.appearance_mode,
-                                language_name=self.settings.value("ui/language", self.language_name),
+                                language_name=saved_language(self.settings, self.language_name),
                                 auto_updates=self.settings.value(AUTO_INSTALL_KEY, False, type=bool),
                                 auto_updates_available=installation_scope() is not None)
         dialog.theme_applied.connect(self._apply_color_theme)
@@ -554,12 +583,13 @@ class MainWindow(QMainWindow):
         self.document_state.setVisible(tab is not None)
         self.render_state.setVisible(tab is not None)
         self._update_render_state()
-        self.tools_toolbar.setVisible(True)
-        self.search_toolbar.setVisible(tab is not None and tab._search_open)
+        self.tools_toolbar.setVisible(tab is not None)
+        self.search_toolbar.attach(tab)
         self.navigation_control.setVisible(tab is not None)
         self.navigation_toolbar.setVisible(tab is not None)
         self.annotate_control.setVisible(tab is not None)
         self.pages_control.setVisible(tab is not None)
+        self.tools_control.setVisible(tab is not None)
         self.stack.setCurrentWidget(self.tabs if tab else self.welcome)
         for action in self._doc_actions:
             action.setEnabled(tab is not None)
@@ -570,6 +600,8 @@ class MainWindow(QMainWindow):
         self.a_edit_text.setChecked(tab is not None and tab.inline_text.active)
         self.a_draw.setChecked(tab is not None and tab.ink.active)
         preparing = tab is not None and tab.form_designer.isVisible()
+        self.a_measure.setEnabled(tab is not None and not preparing)
+        self.a_measure.setChecked(tab is not None and tab.measurements.active)
         self.a_prepare_form.setEnabled(tab is not None and not tab.editor.encrypted)
         if preparing:
             for action in self._edit_actions:
@@ -592,7 +624,7 @@ class MainWindow(QMainWindow):
             with QSignalBlocker(self.search):
                 self.search.setText(tab._query)
             self._update_page(tab.page, tab.count)
-            self._update_search_status(tab._selected_search + 1, tab.search_model.count())
+            self._update_search_status()
             self._update_zoom()
             self.document_state.setText(tr("Sola lettura") if tab.editor.encrypted else tr("Modifiche da salvare") if tab.dirty else tr("Salvato"))
             self.setWindowTitle(f"{tab.title} — APE PDF Studio")
@@ -614,6 +646,8 @@ class MainWindow(QMainWindow):
             tab = self.tabs.widget(i)
             self.tabs.setTabText(i, tab.title)
             self.tabs.setTabToolTip(i, str(tab.editor.output_path))
+            if tab.editor.recovery_failed:
+                self.statusBar().showMessage(tr("Recupero automatico non disponibile. Salva il documento."), 12000)
         self._update_state()
 
     def _update_page(self, page: int, count: int) -> None:
@@ -624,7 +658,7 @@ class MainWindow(QMainWindow):
         tab = self.current
         self.a_prev.setEnabled(tab is not None and page > 0)
         self.a_next.setEnabled(tab is not None and page < count - 1)
-        editable = tab is not None and not tab.editor.encrypted
+        editable = tab is not None and not tab.editor.encrypted and not tab.form_designer.isVisible()
         self.a_up.setEnabled(editable and page > 0)
         self.a_down.setEnabled(editable and page < count - 1)
         self.a_delete.setEnabled(editable and count > 1)
@@ -653,11 +687,52 @@ class MainWindow(QMainWindow):
             text = tr("Preparazione vettoriale…")
         self.render_state.setText(text)
 
-    def _update_search_status(self, index: int, total: int) -> None:
-        query = self.current._query if self.current else ""
-        self.search_status.setText(tr('  {0} di {1} risultati  ', index if total else 0, total) if total else tr("  Nessun risultato  ") if query else tr("  Scrivi per cercare  "))
-        self.a_find_next.setEnabled(total > 0)
-        self.a_find_prev.setEnabled(total > 0)
+    def _search_tabs(self):
+        tab = self.current
+        if not tab:
+            return []
+        if tab.search_group is None:
+            return [tab]
+        opened = (self.tabs.widget(i) for i in range(self.tabs.count()))
+        return [other for other in opened if other.search_group is tab.search_group]
+
+    def _update_search_status(self):
+        tab = self.current
+        if not tab:
+            return
+        model = tab.search_model
+        tabs = self._search_tabs()
+        total = sum(t.search_model.count() for t in tabs)
+        index = tab._selected_search+1
+        if index:
+            index += sum(t.search_model.count() for t in tabs[:tabs.index(tab)])
+        states = {t.search_model.state for t in tabs}
+        pending = model.query != tab._query
+        if not tab._query:
+            status = tr("Scrivi per cercare")
+        elif pending:
+            status = tr("Ricerca…")
+        else:
+            status = tr("{0} di {1}", index, total) if total else tr("Nessun risultato")
+            if "running" in states:
+                scanned = sum(t.search_model.scanned for t in tabs)
+                pages = sum(len(t.search_model.pages) for t in tabs)
+                status = (status+" · " if total else "") + tr("{0}/{1} pag.", scanned, pages)
+            elif "error" in states:
+                status = tr("Errore di ricerca")
+            elif "partial" in states:
+                status = tr("{0} risultati parziali", total)
+            elif "cancelled" in states:
+                status = tr("Ricerca interrotta")
+        self.search_toolbar.ocr.setVisible(bool(model.empty_pages and not tab.editor.encrypted and
+                                                tab._query and not pending and model.state == "done"))
+        self.search_status.setText(status)
+        self.search_status.setToolTip(status)
+        self.search.setToolTip(status)
+        self.search.setAccessibleDescription(status)
+        self.a_find_next.setEnabled(total > 0 and not pending)
+        self.a_find_prev.setEnabled(total > 0 and not pending)
+        self.search_toolbar.reveal_match()
 
     def _page_spin_changed(self, value: int) -> None:
         if self.current:
@@ -669,38 +744,106 @@ class MainWindow(QMainWindow):
 
     def _search_changed(self, query: str) -> None:
         if self.current:
-            # Keep the query with its tab while debouncing the expensive search.
             self.current._query = query.strip()
+            self._cancel_search()
             if query.strip():
                 self.current._search_open = True
                 self.search_toolbar.show()
-            self._search_timer.start(180)
+                self._search_timer.start(180)
+                self._update_search_status()
+            else:
+                self._apply_search()
+
+    def _cancel_search(self):
+        for tab in self._search_tabs():
+            tab.search_model.cancel()
 
     def _apply_search(self) -> None:
-        if self.current:
-            self.current.set_search(self.current._query)
+        self._search_timer.stop()
+        tab = self.current
+        if not tab:
+            return
+        previous = self._search_tabs()
+        group = object() if tab.search_model.scope == "all" and tab._query else None
+        members = [self.tabs.widget(i) for i in range(self.tabs.count())] if group else [tab]
+        for other in previous:
+            if other not in members:
+                other.search_group = None
+                other.search_model.scope = "document"
+                other.search_model.discard_ocr()
+                other._search_open = False
+                other.set_search("")
+        for member in members:
+            member.search_group = group
+            if member is not tab:
+                member._search_open = True
+                member.search_model.scope = "all"
+                member.search_model.options = tab.search_model.options.copy()
+                member.search_model.highlight_all = tab.search_model.highlight_all
+            member.set_search(tab._query, activate=member is tab)
 
     def _search_step(self, delta: int) -> None:
-        if self.current:
-            if self._search_timer.isActive():
-                self._search_timer.stop()
-                self._apply_search()
-            self.current.next_result(delta)
+        if not self.current:
+            return
+        if self._search_timer.isActive():
+            self._apply_search()
+            return
+        tab = self.current
+        tabs = self._search_tabs()
+        target = tab._selected_search + delta
+        if 0 <= target < tab.search_model.count():
+            tab.select_result(target)
+            return
+        start = tabs.index(tab)
+        for offset in range(1, len(tabs)+1):
+            other = tabs[(start+delta*offset) % len(tabs)]
+            if other.search_model.count():
+                if other is not tab:
+                    self.tabs.setCurrentIndex(self.tabs.indexOf(other))
+                other.select_result(0 if delta > 0 else other.search_model.count()-1)
+                return
 
     def focus_search(self) -> None:
         if self.current:
             self.current._search_open = True
-            self.search_toolbar.show()
+            self.search_toolbar.attach(self.current)
+            viewer = self.current.viewer
+            if viewer.has_selection:
+                self.search.setText(" ".join(viewer.selection.text().split())[:4096])
             self.search.setFocus()
             self.search.selectAll()
 
     def close_search(self):
         if self.current:
+            self._search_timer.stop()
             self.search.clear()
+            self.current.search_model.discard_ocr()
             self.current._search_open = False
-            self.current.sidebar.setCurrentWidget(self.current.thumbs)
+            if self.current.sidebar.currentWidget() == self.current.results:
+                self.current.sidebar.setCurrentWidget(self.current.thumbs)
             self.current.viewer.setFocus()
         self.search_toolbar.hide()
+
+    def _highlight_search(self):
+        tab = self.current
+        if not tab or tab.editor.encrypted:
+            return
+        model = tab.search_model
+        if model.state != "done" or tab._query != model.query:
+            return
+        groups = [(hit.page(), [r.getCoords() for r in hit.rectangles()])
+                  for hit in model.results if hit.kind == "text" and hit.rectangles()]
+        revision = model.revision
+        if groups and self._confirm_pdf_content(tr("Evidenzia risultati"),
+                tr("Aggiungere {0} evidenziazioni al PDF corrente? Puoi annullare con Ctrl+Z.", len(groups))):
+            self._edit("highlight_search", groups, revision, tab=tab)
+
+    def _extract_search(self):
+        tab = self.current
+        if tab and not tab.editor.encrypted and tab.search_model.state == "done" and tab._query == tab.search_model.query:
+            pages = sorted(tab.search_model.by_page)
+            if pages:
+                self.extract_pages(tab=tab, suggested=",".join(str(p+1) for p in pages))
 
     def toggle_sidebar(self):
         if self.current:
@@ -714,6 +857,8 @@ class MainWindow(QMainWindow):
             return
         tab.jump_to_page(tab.thumbs.row(item))
         menu = QMenu(self)
+        menu.addAction(self.a_organize)
+        menu.addSeparator()
         menu.addActions([self.a_rotate, self.a_rotate_ccw])
         menu.addSeparator()
         menu.addActions([self.a_up, self.a_down, self.a_delete])
@@ -734,6 +879,37 @@ class MainWindow(QMainWindow):
         paths, _ = QFileDialog.getOpenFileNames(self, tr("Apri documenti PDF"), start, tr("Documenti PDF (*.pdf)"))
         for path in paths:
             self.open_pdf(Path(path))
+
+    def recover_documents(self):
+        from datetime import datetime
+        from ..core.broker_editor import BrokerEditor
+        from ..core.documents.recovery import pending
+        for copy in pending():
+            timestamp = datetime.fromtimestamp(copy.path.stat().st_mtime).strftime("%x %X")
+            buttons = QMessageBox.StandardButton
+            answer = QMessageBox.question(self, tr("Recupero documenti"),
+                tr("Modifiche non salvate del {0}. Salvare una copia? No elimina il recupero. Annulla lo conserva per 24 ore.", timestamp),
+                buttons.Yes | buttons.No | buttons.Cancel, buttons.Cancel)
+            if answer == buttons.No:
+                copy.close(discard=True)
+            elif answer == buttons.Yes:
+                destination, _ = QFileDialog.getSaveFileName(self, tr("Salva copia recuperata"),
+                    tr("Recuperato.pdf"), tr("Documenti PDF (*.pdf)"))
+                if not destination:
+                    continue
+                path = self._pdf_output(destination)
+                if path.exists() or path.resolve().is_relative_to(copy.folder.parent):
+                    QMessageBox.warning(self, tr("Recupero documenti"), tr("Scegli un nuovo file per il recupero."))
+                    continue
+                def restore():
+                    editor = BrokerEditor(copy.path)
+                    try:
+                        editor.save_as(path)
+                    finally:
+                        editor.close()
+                if self._run(restore):
+                    copy.close(discard=True)
+                    self.open_pdf(path)
 
     def open_pdf(self, filename: Path) -> None:
         try:
@@ -759,24 +935,28 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, tr("Apertura PDF"), str(exc))
             return
+        tab.editor.recovery_enabled = True
         tab.thumbs.customContextMenuRequested.connect(lambda pos, owner=tab: self.thumbnail_menu(owner, pos))
         tab.changed.connect(self._refresh_titles)
         tab.selection_changed.connect(lambda _, owner=tab: self._update_state() if self.current is owner else None)
         tab.markup_requested.connect(lambda kind, owner=tab: self.markup(kind) if self.current is owner else None)
         tab.viewer.note_requested.connect(lambda page, point, owner=tab: self.add_note_at(owner, page, point))
         tab.viewer.note_open_requested.connect(lambda page, index, owner=tab: self.open_note(owner, page, index))
+        tab.viewer.note_move_requested.connect(lambda page, index, point, owner=tab:
+            self._edit("move_note", page, index, (point.x(), point.y()), owner._load_path, tab=owner))
         tab.viewer.text_edit_requested.connect(lambda page, point, owner=tab: self.edit_text_at(owner, page, point))
         tab.viewer.link_requested.connect(lambda url, owner=tab: self.open_pdf_link(owner, url))
         tab.notice.form_requested.connect(lambda owner=tab: self.fill_form(owner))
+        tab.notice.attachments_requested.connect(lambda owner=tab: self.manage_attachments(owner))
         tab.notice.links_requested.connect(lambda owner=tab: self.toggle_pdf_links(owner))
         tab.message.connect(lambda text, owner=tab: self.statusBar().showMessage(text, 5000) if self.current is owner else None)
         tab.viewer.zoomFactorChanged.connect(lambda _, owner=tab: self._update_zoom() if self.current is owner else None)
         tab.viewer.viewportResized.connect(lambda owner=tab: self._update_zoom() if self.current is owner else None)
         tab.viewer.vectors.changed.connect(lambda owner=tab: self._update_render_state() if self.current is owner else None)
         tab.page_changed.connect(lambda p, n, owner=tab: self._update_page(p, n) if self.current is owner else None)
-        tab.search_changed.connect(
-            lambda p, n, owner=tab: self._update_search_status(p, n) if self.current is owner else None
-        )
+        tab.search_changed.connect(lambda *_: self._update_search_status())
+        tab.viewer.search_scroll.finished.connect(
+            lambda owner=tab: self.search_toolbar.reveal_match() if self.current is owner else None)
         index = self.tabs.addTab(tab, icon("page"), tab.title)
         self.tabs.setTabToolTip(index, str(tab.editor.output_path))
         self.tabs.setCurrentIndex(index)
@@ -883,10 +1063,10 @@ class MainWindow(QMainWindow):
             return
         self._run(lambda: tab.apply_edit(method, *args), tr("Modifica applicata · Usa Ctrl+Z per annullare"))
 
-    def _confirm_pdf_content(self, title, text):
+    def _confirm_pdf_content(self, title, text, *, warning=False):
         dialog = QMessageBox(self)
         dialog.setWindowTitle(title)
-        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setIcon(QMessageBox.Icon.Warning if warning else QMessageBox.Icon.Question)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(text)
         dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
@@ -948,6 +1128,14 @@ class MainWindow(QMainWindow):
         if self.current and not self.current.editor.encrypted:
             self.current.form_designer.open()
 
+    def detect_form(self):
+        tab = self.current
+        if not tab or not self.a_detect_form.isEnabled():
+            return
+        tab.form_designer.open()
+        if tab.form_designer.isVisible():
+            tab.form_designer.detect()
+
     def undo(self) -> None:
         if self.current:
             self._run(self.current.undo, tr("Modifica annullata"))
@@ -982,6 +1170,54 @@ class MainWindow(QMainWindow):
         tab._reload(page)
         tab.changed.emit()
 
+    def page_tool(self, method, tab=None):
+        from .dialogs.page_tools import BookmarkDialog, NumberDialog, Organizer, execute
+        from .dialogs.picture_tools import PictureDialog, StampDialog, image_file
+        tab = tab or self.current
+        if (not tab or tab is not self.current or tab.editor.encrypted or tab.form_designer.isVisible()
+                or not tab.finish_form(lambda: self.page_tool(method, tab))):
+            return
+        revision = tab.editor.path
+        dialog = None
+        try:
+            if method == "organize":
+                dialog = Organizer(tab, self)
+                dialog.exec()
+                return
+            if method in ("image", "stamp"):
+                if method == "image":
+                    path = image_file(self)
+                    if not path:
+                        return
+                    request = ("prepare_signature", path)
+                else:
+                    dialog = StampDialog(self)
+                    if not dialog.exec():
+                        return
+                    request = dialog.arguments()
+                if tab.inline_text.deactivate() and tab.ink.deactivate():
+                    tab.signature.place(execute(self, tab.editor, *request), method)
+                return
+            if method == "edit_picture":
+                bounds = execute(self, tab.editor, "pictures", tab.page)
+                if not bounds:
+                    QMessageBox.information(self, tr("Modifica immagine"),
+                        tr("Nessuna immagine modificabile su questa pagina."))
+                    return
+                dialog = PictureDialog(tab, bounds, self)
+            elif method == "update_bookmarks":
+                dialog = BookmarkDialog(tab, self)
+            else:
+                dialog = NumberDialog(self)
+            if dialog.exec():
+                args = (*dialog.arguments(), revision)
+                self._run(lambda: self._document_tool(method, args, tab=tab))
+        except PDFOperationError as exc:
+            QMessageBox.warning(self, tr("Modifica PDF"), str(exc))
+        finally:
+            if dialog is not None:
+                dialog.deleteLater()
+
     def insert_blank(self):
         tab = self.current
         if not tab:
@@ -998,6 +1234,21 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             self._run(lambda: self._document_tool('add_watermark', dialog.arguments()))
         dialog.deleteLater()
+
+    def manage_attachments(self, tab=None):
+        tab = tab or self.current
+        if not tab or tab is not self.current or tab.editor.encrypted or not self.a_attachments.isEnabled():
+            return
+        if not tab.finish_form(lambda: self.manage_attachments(tab)):
+            return
+        dialog = AttachmentsDialog(tab, self)
+        try:
+            dialog.refresh()
+            dialog.exec()
+        except PDFOperationError as exc:
+            QMessageBox.warning(self, tr("Allegati PDF"), str(exc))
+        finally:
+            dialog.deleteLater()
 
     def insert_pdf(self) -> None:
         tab = self.current
@@ -1164,13 +1415,13 @@ class MainWindow(QMainWindow):
             self._remember_file(path)
         return success
 
-    def extract_pages(self, *, tab=None) -> None:
+    def extract_pages(self, *, tab=None, suggested=None) -> None:
         tab = tab if tab is not None else self.current
-        if not tab or not tab.finish_form(lambda: self.extract_pages(tab=tab)):
+        if not tab or not tab.finish_form(lambda: self.extract_pages(tab=tab, suggested=suggested)):
             return
         spec, ok = QInputDialog.getText(
             self, tr("Estrai pagine"), tr('Pagine disponibili: 1–{0}. Inserisci, ad esempio, 1,3-5:', tab.count),
-            text=str(tab.page + 1)
+            text=suggested or str(tab.page + 1)
         )
         if not ok:
             return
@@ -1361,13 +1612,17 @@ class MainWindow(QMainWindow):
                   + (tr(' {0} pagine senza testo incluse come immagini; OCR non eseguito.', count) if count else ""))
         self.toast.show_completion(tr("Documento Word esportato"), path, detail)
 
-    def recognize_text(self, *, tab=None):
+    def recognize_text(self, *, tab=None, temporary=False):
         tab = tab if tab is not None else self.current
-        if tab and not tab.finish_form(lambda: self.recognize_text(tab=tab)):
+        if tab and not tab.finish_form(lambda: self.recognize_text(tab=tab, temporary=temporary)):
             return
         if not tab or tab.editor.encrypted or self._ocr_job is not None:
             return
         dialog = OcrDialog(tab.page, tab.count, self)
+        if temporary:
+            dialog.setWindowTitle(tr("OCR temporaneo per la ricerca…"))
+            dialog.scope.setCurrentIndex(dialog.scope.findData("range"))
+            dialog.range.setText(",".join(str(p+1) for p in sorted(tab.search_model.empty_pages)))
         try:
             if not dialog.exec():
                 return
@@ -1390,7 +1645,8 @@ class MainWindow(QMainWindow):
         progress.canceled.connect(job.cancel)
         job.progress.connect(lambda done, total, label: (
             progress.setMaximum(total + 1), progress.setValue(done), progress.setLabelText(label)))
-        job.succeeded.connect(lambda path, result: self._ocr_completed(tab, job.revision, path, result))
+        completed = self._search_ocr_completed if temporary else self._ocr_completed
+        job.succeeded.connect(lambda path, result: completed(tab, job.revision, path, result))
         job.failed.connect(lambda message: QMessageBox.warning(self, tr("Riconoscimento OCR"), message))
         job.cancelled.connect(lambda: self.statusBar().showMessage(tr("OCR annullato. Il documento non è stato modificato."), 7000))
 
@@ -1404,6 +1660,20 @@ class MainWindow(QMainWindow):
         job.finished.connect(finish)
         self._update_state()
         job.start()
+
+    def _search_ocr_completed(self, tab, revision, path, result):
+        if not result.get("recognized"):
+            self.statusBar().showMessage(tr("Nessun testo riconosciuto."), 7000)
+            return
+
+        def use_copy():
+            model = tab.search_model
+            copy = tab.editor.search_ocr_copy(path, revision)
+            model.discard_ocr()
+            model.ocr_source = copy
+            tab.set_search(tab._query)
+
+        self._run(use_copy, tr("OCR temporaneo attivo. Il PDF non è stato modificato."))
 
     def _ocr_completed(self, tab, revision, path, result):
         recognized = len(result.get("recognized", []))
@@ -1534,8 +1804,8 @@ class MainWindow(QMainWindow):
             "Rendering: tracciati MuPDF / Qt SVG; compatibilità QtPdf (PDFium)\nEditing: pypdf\nInterfaccia: PySide6\n\n"
             "Operazioni non distruttive, cronologia Undo/Redo e salvataggio esplicito.\n"
             "Le firme digitali non vengono preservate dalle modifiche ai PDF.", __version__)
-            + "\n\n" + tr("Autore: {0}", "GiancaGIS")
-            + "\n" + "Copyright (C) 2026 GiancaGIS"
+            + "\n\n" + tr("Autore: {0}", __author__)
+            + "\n" + f"Copyright (C) 2027 {__author__}"
             + "\n\n" + tr("Licenza: GNU AGPLv3. Questo programma è distribuito senza garanzie.")
             + "\n" + "Qt/PySide6: LGPLv3 / GPL · PyMuPDF/MuPDF: AGPLv3"
             + "\n" + tr("Testi delle licenze e istruzioni per i sorgenti: Aiuto → Licenze e codice sorgente.")

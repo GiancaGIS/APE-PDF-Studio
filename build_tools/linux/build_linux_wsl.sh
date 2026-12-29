@@ -29,7 +29,7 @@ rsync -rlt --relative \
     pyproject.toml requirements-*.txt README.md LICENSE NOTICE SOURCE_CODE.md THIRD_PARTY_NOTICES.md \
     AGENTS.md .gitignore .gitattributes run_windows.bat run_linux.sh run_mac.command "$stage/"
 mkdir -p "$stage/.dev-deps/patched-mupdf"
-for name in pymupdf-1.28.2.tar.gz mupdf-1.28.5-source.tar.gz; do
+for name in pymupdf-1.28.2.tar.gz mupdf-1.28.7-source.tar.gz; do
     archive="$source_root/.dev-deps/legal/sources/$name"
     if [[ -f "$archive" ]]; then cp -- "$archive" "$stage/.dev-deps/patched-mupdf/"; fi
 done
@@ -42,6 +42,9 @@ export APE_PRIVATE_BUILD_ROOT="$source_root"
 bash build_tools/common/prepare_unix.sh "$python"
 if [[ "$mode" == prepare ]]; then exit 0; fi
 bash build_tools/linux/build_linux_installer.sh --python "$python"
+mkdir -p "$source_root/build/privacy-review"
+cp -- "$stage/build/privacy-review/linux-package-audit.json" "$source_root/build/privacy-review/"
 mkdir -p "$source_root/dist/linux"
 cp -- "$stage"/dist/linux/* "$source_root/dist/linux/"
+(cd "$source_root/dist/linux" && sha256sum --check --quiet "$stage"/dist/linux/*-SHA256SUMS.txt)
 echo "Packages: $source_root/dist/linux"

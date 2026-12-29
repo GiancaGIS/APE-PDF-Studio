@@ -1,7 +1,7 @@
 """Static resource restrictions and clipping in the PDF-to-vector display list."""
 import pytest
 
-from ape_pdf_studio.core.vector_page import VectorUnsupported, clip_commands, prepare_svg
+from ape_pdf_studio.core.workers.vector_page import VectorUnsupported, clip_commands, prepare_svg
 
 
 def svg(body):
@@ -28,7 +28,7 @@ def test_unsupported_features_never_produce_partial_vector_pages(body):
 def test_entities_and_oversized_svg_are_rejected(monkeypatch):
     with pytest.raises(VectorUnsupported):
         prepare_svg(b'<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///secret">]>' + svg("&x;"))
-    monkeypatch.setattr("ape_pdf_studio.core.vector_page.MAX_SVG_BYTES", 10)
+    monkeypatch.setattr("ape_pdf_studio.core.workers.vector_page.MAX_SVG_BYTES", 10)
     with pytest.raises(VectorUnsupported):
         prepare_svg(svg(""))
 

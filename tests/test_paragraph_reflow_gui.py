@@ -1,4 +1,4 @@
-"""Use the default multiline editor and save actual wrapped PDF text."""
+"""Opt into paragraph reflow and save actual wrapped PDF text."""
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -7,7 +7,7 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog
 
-from ape_pdf_studio.ui.inline_text import ParagraphEdit
+from ape_pdf_studio.ui.viewer.inline_text import ParagraphEdit
 from test_gui import app, text_pdf, window, wait_for
 from test_paragraph_reflow import paragraph_pdf
 
@@ -15,7 +15,8 @@ from test_paragraph_reflow import paragraph_pdf
 def open_paragraph(window, paragraph_pdf):
     window.open_pdf(paragraph_pdf)
     tab = window.current
-    assert tab.inline_text.reflow.isChecked()
+    assert not tab.inline_text.reflow.isChecked()
+    tab.inline_text.reflow.setChecked(True)
     window.edit_text_at(tab, 0, QPointF(60, 90))
     wait_for(lambda: tab.inline_text.control is not None, timeout=10000)
     assert isinstance(tab.inline_text.control, ParagraphEdit)
@@ -45,6 +46,7 @@ def test_reflow_preview_grows_and_ctrl_s_saves_the_draft(window, paragraph_pdf, 
     wait_for(lambda: inline._layout_key() in inline._font_cache and not inline._font_running, timeout=15000)
     assert inline._preview_bbox is not None and not inline.feedback.isVisible()
     assert inline.control.height() >= 48
+    assert not inline.control.verticalScrollBar().isVisible()
     output = tmp_path / 'reflowed.pdf'
     monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, **k: (str(output), ''))
     QTest.keyClick(inline.control, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
@@ -93,11 +95,9 @@ def test_preview_of_scoped_format_preserves_accent_and_nonbreaking_space(window,
     cursor.setPosition(len('Left Cafe\u0301'), QTextCursor.MoveMode.KeepAnchor)
     inline.control.setTextCursor(cursor)
     inline.format_button.click()
-    inline.format_selection.click()
     inline.font_style.setCurrentIndex(2)
-    inline.preview.click()
     wait_for(lambda: inline._preview_image is not None, timeout=10000)
-    assert inline.control.isHidden()
+    assert inline.control.isVisible() and inline._caret_map
     assert not inline._preview_image[1].isNull()
     info, _ = inline._font_cache[inline._layout_key()]
     normal, emphasis, remainder = info['runs']
@@ -121,3 +121,24 @@ def test_keyboard_can_select_text_box(window):
     assert 'Alpha beta PDF' in inline.control.text()
     QTest.keyClick(inline.control, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
     wait_for(lambda: inline.control is not None and 'Second line' in inline.control.text(), timeout=10000)
+
+
+def test_reflow_can_be_tried_and_reversed_without_committing(window, paragraph_pdf):
+    window.open_pdf(paragraph_pdf)
+    tab = window.current
+    inline = tab.inline_text
+    window.edit_text_at(tab, 0, QPointF(60, 90))
+    wait_for(lambda: inline.control is not None, timeout=10000)
+    original = inline.target
+    draft = original.text + ' a few additional words'
+    inline.control.setText(draft)
+    wait_for(lambda: inline.try_reflow.isVisible(), timeout=10000)
+    assert not inline.apply.isEnabled() and not tab.editor.dirty
+    inline.try_reflow.click()
+    wait_for(lambda: isinstance(inline.control, ParagraphEdit), timeout=10000)
+    assert inline.control.text().startswith(draft) and 'remains editable.' in inline.control.text()
+    wait_for(lambda: inline._preview_image is not None, timeout=10000)
+    assert inline.control.isVisible() and not tab.editor.dirty
+    inline.reflow.click()
+    assert inline.control.text() == draft and inline.target == original
+    assert not tab.editor.dirty and inline.dirty

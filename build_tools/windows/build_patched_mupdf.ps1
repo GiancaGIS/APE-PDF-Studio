@@ -8,7 +8,7 @@ $PythonExe=(Resolve-Path -LiteralPath $PythonExe).Path
 $wheels=Join-Path $root '.dev-deps\patched-wheels'
 $null=New-Item -ItemType Directory -Path $wheels -Force
 $privacyCheck=Join-Path $root 'build_tools\common\release_privacy.py'
-$wheelPatterns='pymupdf-1.28.2.post1285-*-win_amd64.whl'
+$wheelPatterns='pymupdf-1.28.2.post1287-*-win_amd64.whl'
 $wheel=$null
 foreach ($candidate in (Get-ChildItem -LiteralPath $wheels -Filter $wheelPatterns -File)) {
     & $PythonExe $privacyCheck --quiet --mupdf-wheel $candidate.FullName
@@ -25,7 +25,7 @@ if (-not $wheel) {
     foreach($key in $keys) { $previous[$key]=[Environment]::GetEnvironmentVariable($key,'Process') }
     try {
         $env:PIPCL_SHOW_ENV='0'
-        $env:PYMUPDF_SETUP_MUPDF_BUILD=Join-Path $stage 'mupdf-1.28.5-source'
+        $env:PYMUPDF_SETUP_MUPDF_BUILD=Join-Path $stage 'mupdf-1.28.7-source'
         $env:PYMUPDF_SETUP_MUPDF_VS_UPGRADE='1'
         $env:PYMUPDF_SETUP_MUPDF_REBUILD='1'
         # MSVC expands __FILE__ even in release builds. Keep only paths

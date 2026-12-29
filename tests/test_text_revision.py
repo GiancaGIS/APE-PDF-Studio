@@ -8,7 +8,7 @@ from pypdf import PdfReader
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.rpc_validation import result
+from ape_pdf_studio.core.workers.rpc_validation import result
 
 
 @pytest.mark.parametrize('case, reason', [
@@ -186,7 +186,7 @@ def test_insert_format_resize_and_delete_are_undoable(tmp_path):
 
 def test_edit_preserves_pixels_outside_the_target_in_both_renderers(tmp_path):
     from PySide6.QtCore import QSize
-    from ape_pdf_studio.ui.remote_pdf import RemoteDocument
+    from ape_pdf_studio.ui.viewer.remote_pdf import RemoteDocument
 
     path = tmp_path / 'appearance.pdf'
     with pymupdf.open() as pdf:

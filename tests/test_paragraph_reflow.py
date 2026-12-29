@@ -9,7 +9,7 @@ from pypdf.generic import NameObject, NumberObject, RectangleObject
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core import rpc_codec
+from ape_pdf_studio.core.workers import rpc_codec
 
 
 @pytest.fixture

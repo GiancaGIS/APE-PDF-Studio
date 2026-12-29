@@ -6,10 +6,10 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject, DecodedStreamObject, NullObject, NumberObject
 
-from ape_pdf_studio.core import security
+from ape_pdf_studio.core.security import policy as security
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFPasswordRequired, PDFSecurityError
-from ape_pdf_studio.core.docx_export import convert_pdf_to_docx
+from ape_pdf_studio.core.documents.docx_export import convert_pdf_to_docx
 
 
 def action(kind):

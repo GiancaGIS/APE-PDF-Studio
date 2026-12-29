@@ -7,9 +7,9 @@ from pypdf.generic import NameObject, NumberObject, RectangleObject, TextStringO
 
 from test_gui import text_pdf
 from ape_pdf_studio.core.editor import PDFEditor, PDFOperationError
-from ape_pdf_studio.core.ink_geometry import cut_paths
-from ape_pdf_studio.core.form_appearance import display_copy
-from ape_pdf_studio.core.rpc_validation import result
+from ape_pdf_studio.core.editing.ink_geometry import cut_paths
+from ape_pdf_studio.core.forms.form_appearance import display_copy
+from ape_pdf_studio.core.workers.rpc_validation import result
 
 
 def line(page=0, y=180):

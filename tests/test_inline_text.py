@@ -6,9 +6,9 @@ from pypdf import PdfReader
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QToolButton
 
-from ape_pdf_studio.core.rpc_validation import result
+from ape_pdf_studio.core.workers.rpc_validation import result
 from test_gui import app, text_pdf, window, wait_for
 
 
@@ -196,3 +196,81 @@ def test_page_box_requests_coalesce_while_scrolling(window, monkeypatch):
 def test_worker_text_box_geometry_is_validated(boxes):
     with pytest.raises(ValueError):
         result('text_boxes', boxes)
+
+
+def test_default_correction_has_adaptive_toolbar_and_worker_caret(window):
+    tab = window.current
+    inline = tab.inline_text
+    assert not inline.reflow.isChecked()
+    target = tab.editor.text_at(0, (60, 95))
+    window.edit_text_at(tab, 0, QPointF(*target.stops[6]))
+    wait_for(lambda: inline.control is not None, timeout=10000)
+    assert inline.control.cursorPosition() == 6
+    for width in (960, 670, 420, 330, 960):
+        tab.viewer.setFixedWidth(width)
+        for panel in (False, True):
+            inline.format_button.setChecked(panel)
+            QApplication.processEvents()
+            inline.reposition()
+            QApplication.processEvents()
+            assert inline.bar.width() <= tab.viewer.viewport().width()
+            assert inline.bar.minimumSizeHint().width() <= inline.bar.width()
+            assert inline.bar.height() < 65 or panel
+            for button in inline.bar.findChildren(QToolButton):
+                if button.isVisible():
+                    assert button.width() >= button.minimumSizeHint().width()
+            if panel:
+                assert inline.size.isVisible() or inline.panel_size.isVisible()
+    inline.format_button.click()
+    inline.control.setText('Alpha beta')
+    inline.control.setSelection(6, 4)
+    inline.bold.click()
+    wait_for(lambda: inline._preview_image is not None, timeout=10000)
+    info, _ = inline._font_cache[inline._layout_key()]
+    assert [(r[0], 'Bold' in r[4]) for r in info['runs']] == [('Alpha ', False), ('beta', True)]
+    assert inline.control.isVisible() and inline.control.selectedText() == 'beta'
+    QTest.mousePress(inline.compare, Qt.MouseButton.LeftButton)
+    assert inline._comparing
+    QTest.mouseRelease(inline.compare, Qt.MouseButton.LeftButton)
+    assert not inline._comparing and inline.control.hasFocus()
+    inline.control.setCursorPosition(0)
+    QTest.keyClicks(inline.control, 'A')
+    assert inline._preview_image is None
+    assert inline._formatting()[-1] == (7, 11)
+    QTest.keyClick(inline.control, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert inline.control.text() == 'Alpha beta' and not tab.editor.dirty
+
+
+def test_exit_gives_choice_and_cancel_never_writes(window):
+    tab, inline = start(window)
+    inline.control.setText('Short')
+    window.a_edit_text.trigger()
+    assert inline.exit_panel.isVisible() and inline.active
+    inline._continue()
+    assert inline.control.text() == 'Short' and not tab.editor.dirty
+    inline.request_exit()
+    inline._discard_exit()
+    assert not inline.active and not tab.dirty
+
+
+def test_double_click_and_drag_use_pdf_positions(window):
+    tab = window.current
+    inline = tab.inline_text
+    target = tab.editor.text_at(0, (60, 95))
+    window.a_edit_text.trigger()
+    view = tab.viewer
+
+    def at(i):
+        x, y = target.stops[i]
+        return view.page_transform(0).map(QPointF(x, y-4)).toPoint()
+
+    QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=at(8))
+    wait_for(lambda: inline.control is not None, timeout=10000)
+    control = inline.control
+    assert control.selectedText() == 'beta'
+    begin = control.mapFrom(view.viewport(), at(0))
+    end = control.mapFrom(view.viewport(), at(5))
+    QTest.mousePress(control, Qt.MouseButton.LeftButton, pos=begin)
+    QTest.mouseMove(control, end)
+    QTest.mouseRelease(control, Qt.MouseButton.LeftButton, pos=end)
+    assert control.selectedText() == 'Alpha' and not tab.dirty

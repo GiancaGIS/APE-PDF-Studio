@@ -7,6 +7,7 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+/build/privacy-review/verifica-privacy-2.0.0.md
 *.spec
 !build_tools/windows/APEPDFStudio.spec
 !build_tools/common/APEPDFStudio-unix.spec
@@ -20,3 +21,4 @@ docs/cjk-compatibility.md
 docs/windows-installer.md
 docs/github-release.md
 plan.md
+docs/audit-dipendenze-1.3.3.md

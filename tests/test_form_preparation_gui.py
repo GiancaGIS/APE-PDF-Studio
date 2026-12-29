@@ -20,7 +20,7 @@ def prepare(window,source):
 
 def test_detection_review_no_mutation_until_confirmed(window,flat_forms,monkeypatch):
     tab,panel=prepare(window,flat_forms[0])
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
     panel.ocr.setChecked(False)
     assert not panel.ocr_language.isEnabled()
     panel.detect()
@@ -45,14 +45,14 @@ def test_detection_review_no_mutation_until_confirmed(window,flat_forms,monkeypa
 
 
 def test_label_ocr_uses_selected_language_without_downloading(window, flat_forms, monkeypatch):
-    import ape_pdf_studio.core.ocr as module
+    import ape_pdf_studio.core.documents.ocr as module
     tab, panel = prepare(window, flat_forms[0])
     calls = []
     def stage(language, cache, destination, *, download):
         calls.append((language, download))
         destination.mkdir()
     monkeypatch.setattr(module, "stage_tessdata", stage)
-    monkeypatch.setattr("ape_pdf_studio.ui.form_designer.default_ocr_cache", lambda: flat_forms[0].parent / "models")
+    monkeypatch.setattr("ape_pdf_studio.ui.forms.form_designer.default_ocr_cache", lambda: flat_forms[0].parent / "models")
     assert {panel.ocr_language.itemData(i) for i in range(panel.ocr_language.count())} == set(module.LANGUAGES)
     panel.ocr_language.setCurrentIndex(panel.ocr_language.findData("fra+eng"))
     panel.detect()
@@ -119,8 +119,8 @@ def test_cancel_worker_retains_previous_proposals_and_removes_snapshot(window,fl
     panel.mode='text'
     panel.add_manual(0,[40,177,250,205])
     monkeypatch.setattr(panel,'_confirm',lambda *a:True)
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.worker_command',lambda *a:[sys.executable,'-c','import time; time.sleep(30)'])
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.worker_command',lambda *a:[sys.executable,'-c','import time; time.sleep(30)'])
     panel.detect()
     work=Path(panel._work.name)
     wait_for(lambda:panel.process.state()==QProcess.ProcessState.Running)
@@ -139,8 +139,8 @@ def test_failed_detection_does_not_relabel_stale_proposals_as_current(window,fla
     previous=panel.revision
     tab.apply_edit('rotate',0)
     monkeypatch.setattr(panel,'_confirm',lambda *a:True)
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.worker_command',lambda *a:[sys.executable,'-c','print("invalid JSON")'])
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.default_ocr_cache',lambda:flat_forms[0].parent/'models')
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.worker_command',lambda *a:[sys.executable,'-c','print("invalid JSON")'])
     panel.detect()
     wait_for(lambda:panel.process is None)
     assert panel.revision==previous and panel.revision!=tab.editor.path
@@ -210,8 +210,8 @@ def test_shared_properties_and_detection_preserve_existing_edits(window, form_pd
     panel.update_selected()
     group=[p for p in panel.proposals if p.get('source')=='contatto']
     assert len(group)==2 and all(p['kind']=='text' and p['label']=='Updated contact' for p in group)
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.default_ocr_cache',lambda:form_pdf.parent/'models')
-    monkeypatch.setattr('ape_pdf_studio.ui.form_designer.worker_command',lambda *a:[sys.executable,'-c','print(\'{"proposals": [], "warnings": []}\')'])
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.default_ocr_cache',lambda:form_pdf.parent/'models')
+    monkeypatch.setattr('ape_pdf_studio.ui.forms.form_designer.worker_command',lambda *a:[sys.executable,'-c','print(\'{"proposals": [], "warnings": []}\')'])
     panel.detect()
     wait_for(lambda:panel.process is None)
     assert len(panel.proposals)==9 and panel.has_pending

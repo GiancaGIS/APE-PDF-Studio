@@ -4,9 +4,9 @@ from pathlib import Path
 
 from test_gui import app
 from test_localization import preferences
-from ape_pdf_studio import __version__
+from ape_pdf_studio import __author__, __version__
 from ape_pdf_studio.ui.language import configure_language
-from ape_pdf_studio.ui.licenses_dialog import LicensesDialog
+from ape_pdf_studio.ui.dialogs.licenses_dialog import LicensesDialog
 from ape_pdf_studio.ui.main_window import MainWindow
 from PySide6.QtWidgets import QMessageBox
 
@@ -33,7 +33,7 @@ def test_legal_dialog_and_about_show_license_and_current_version(app, preference
         monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
         window.about()
         assert f"APE PDF Studio {__version__}" in messages[0]
-        assert "Copyright (C) 2026 GiancaGIS" in messages[0]
+        assert f"Copyright (C) 2027 {__author__}" in messages[0]
         assert "AGPLv3" in messages[0] and "LGPLv3" in messages[0]
         assert "?" not in messages[0]
         assert {'it': 'SENZA GARANZIE', 'en': 'WITHOUT WARRANTIES',

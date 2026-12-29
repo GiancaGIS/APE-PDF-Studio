@@ -6,9 +6,10 @@ from PySide6.QtCore import QObject, QUrl
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 
 from test_gui import app
+from ape_pdf_studio import __version__
 from ape_pdf_studio.ui.language import configure_language
 from ape_pdf_studio.ui.main_window import MainWindow
-from ape_pdf_studio.ui.updates_dialog import UpdatesDialog
+from ape_pdf_studio.ui.updates.updates_dialog import UpdatesDialog
 from ape_pdf_studio.core.updates import API_VERSION, LATEST_RELEASE_API, MAX_RESPONSE_BYTES, RELEASES_URL, TIMEOUT_MS
 
 
@@ -60,7 +61,7 @@ class Network(QObject):
 @pytest.fixture
 def dialog(app, monkeypatch):
     configure_language(app, "it")
-    monkeypatch.setattr("ape_pdf_studio.ui.update_checker.QNetworkAccessManager", Network)
+    monkeypatch.setattr("ape_pdf_studio.ui.updates.update_checker.QNetworkAccessManager", Network)
     widget = UpdatesDialog()
     yield widget
     widget.reject()
@@ -68,7 +69,10 @@ def dialog(app, monkeypatch):
     app.processEvents()
 
 
-def release(tag="v1.10.0"):
+NEXT_VERSION = f"{int(__version__.split('.')[0]) + 1}.0.0"
+
+
+def release(tag="v" + NEXT_VERSION):
     return json.dumps({"tag_name": tag, "draft": False, "prerelease": False, "html_url": "https://evil.invalid/"}).encode()
 
 
@@ -89,22 +93,22 @@ def test_manual_check_headers_and_no_duplicate_request(dialog):
 
 def test_success_accumulates_chunks_and_only_user_opens_browser(dialog, monkeypatch):
     opened = []
-    monkeypatch.setattr("ape_pdf_studio.ui.updates_dialog.QDesktopServices.openUrl", lambda url: opened.append(url.toString()) or True)
+    monkeypatch.setattr("ape_pdf_studio.ui.updates.updates_dialog.QDesktopServices.openUrl", lambda url: opened.append(url.toString()) or True)
     dialog.check()
     reply = dialog.checker.network.replies[0]
     data = release()
     reply.deliver(data[:20], finish=False)
     reply.deliver(data[20:])
-    assert "1.10.0" in dialog.status.text()
+    assert NEXT_VERSION in dialog.status.text()
     assert dialog.release_button.isEnabled() and dialog.check_button.isEnabled()
     assert not dialog.checker.timer.isActive() and dialog.checker._reply is None
     assert not opened
     dialog.release_button.click()
-    assert opened == [RELEASES_URL + "/tag/v1.10.0"]
+    assert opened == [RELEASES_URL + "/tag/v" + NEXT_VERSION]
 
 
 @pytest.mark.parametrize("status,data,error,expected", [
-    (200, release("v1.2.0"), QNetworkReply.NetworkError.NoError, "aggiornata"),
+    (200, release("v" + __version__), QNetworkReply.NetworkError.NoError, "aggiornata"),
     (404, b"{}", QNetworkReply.NetworkError.ContentNotFoundError, "Nessuna release"),
     (403, b"{}", QNetworkReply.NetworkError.ContentAccessDenied, "limitato"),
     (429, b"{}", QNetworkReply.NetworkError.UnknownContentError, "limitato"),
@@ -151,7 +155,7 @@ def test_retry_clears_previous_release_and_error(dialog):
 
 
 def test_main_window_exposes_check_without_network_during_construction(app, monkeypatch):
-    monkeypatch.setattr("ape_pdf_studio.ui.update_checker.QNetworkAccessManager.get", lambda *args: pytest.fail("Unexpected startup network request"))
+    monkeypatch.setattr("ape_pdf_studio.ui.updates.update_checker.QNetworkAccessManager.get", lambda *args: pytest.fail("Unexpected startup network request"))
     window = MainWindow()
     try:
         assert window.a_updates.text()

@@ -3,7 +3,6 @@
 from pathlib import Path
 import os
 import sys
-import tomllib
 import hashlib
 import json
 
@@ -12,13 +11,14 @@ from PyInstaller.utils.hooks import copy_metadata, collect_data_files
 root = Path(SPECPATH).parents[1]
 sys.path.insert(0, str(root / 'build_tools/common'))
 from release_privacy import public_tables
+from project_metadata import compiled_identity, project_identity
 
 app_icon = root / "src/ape_pdf_studio/assets/app-icon.ico"
 if not app_icon.is_file():
     raise FileNotFoundError("Generate the application icon with build_tools/branding/generate_app_icon.py")
-project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+project = project_identity(root)
 version = project["version"]
-publisher = project["authors"][0]["name"]
+publisher = project["author"]
 compiled_dir = root / 'build/windows/cython'
 compiled = json.loads((compiled_dir/'compiled-modules.json').read_text(encoding='utf-8'))
 for name, expected in compiled['sources'].items():
@@ -59,6 +59,7 @@ if not sandbox_exe.is_file():
 if not shell_dll.is_file():
     raise FileNotFoundError("Build the native shell extension with build_tools/windows/build_windows_shell.ps1")
 datas += collect_data_files("ape_pdf_studio", includes=["locales/*.json", "assets/*"])
+datas.append(compiled_identity(root, compiled_dir/'lib'))
 datas.append((str(compiled_dir/'ape-integrity.json'), '.'))
 datas += collect_data_files("PySide6", includes=[
     "translations/qtbase_" + language + ".qm" for language in ("it", "es", "en", "fr")])

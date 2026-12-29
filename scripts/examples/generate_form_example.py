@@ -121,7 +121,7 @@ def create_example(destination: Path):
     stream = DecodedStreamObject()
     stream.set_data(("q\n" + "\n".join(commands) + "\nQ").encode("ascii"))
     page[NameObject("/Contents")] = writer._add_object(stream)
-    from ape_pdf_studio.core.pdf_forms import write_values
+    from ape_pdf_studio.core.forms.pdf_forms import write_values
     write_values(writer, {"nome": "", "email": "", "categoria": "", "interessi": [], "note": "", "riferimento": "APE-DEMO-001"})
     writer.add_metadata({"/Title": "Modulo compilabile di esempio", "/Author": "APE PDF Studio", "/Subject": "AcroForm statico e collegamenti con conferma"})
     destination.parent.mkdir(parents=True, exist_ok=True)

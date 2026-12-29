@@ -1,5 +1,5 @@
 ; Compile via build_tools\windows\build_windows_installer.ps1 or open this file in Inno Setup 6.3+.
-; /DAppVersion=... /DDistDir=... /DOutputDir=... /DLicensePath=... are optional.
+; /DDistDir=... /DOutputDir=... /DLicensePath=... are optional.
 #define AppName "APE PDF Studio"
 #define PdfProgID "GiancaGIS.APEPDFStudio.PDF"
 #define AppCapabilities "Software\GiancaGIS\APE PDF Studio\Capabilities"
@@ -32,8 +32,11 @@
 #if !FileExists(DistDir + "\licenses\source-manifest.json") || !FileExists(DistDir + "\licenses\LGPL-3.0-only.txt")
   #error "Prepare and include licenses and verified source manifests before building the installer."
 #endif
-#ifndef AppVersion
-  #define AppVersion GetFileVersion(DistDir + "\APEPDFStudio.exe")
+; PyInstaller writes both strings from pyproject.toml into the executable.
+#define AppVersion GetStringFileInfo(DistDir + "\APEPDFStudio.exe", "ProductVersion")
+#define PublisherName GetStringFileInfo(DistDir + "\APEPDFStudio.exe", "CompanyName")
+#if (AppVersion == "") || (PublisherName == "")
+  #error "Missing application version or publisher. Rebuild the Windows executables."
 #endif
 
 [Setup]
@@ -44,8 +47,10 @@ SignedUninstaller=yes
 AppId={{F890B690-6157-47AE-94CC-1194928D89EC}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=GiancaGIS
-VersionInfoCompany=GiancaGIS
+AppPublisher={#PublisherName}
+VersionInfoCompany={#PublisherName}
+VersionInfoVersion={#AppVersion}
+VersionInfoProductVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
@@ -83,8 +88,8 @@ italian.FileAssociations=Associazioni dei file:
 english.FileAssociations=File associations:
 italian.PdfDescription=Documento PDF
 english.PdfDescription=PDF document
-italian.AppDescription=Lettore ed editor PDF con OCR locale di GiancaGIS
-english.AppDescription=PDF reader and editor with local OCR by GiancaGIS
+italian.AppDescription=Lettore ed editor PDF con OCR locale di {#PublisherName}
+english.AppDescription=PDF reader and editor with local OCR by {#PublisherName}
 italian.OpenDefaultApps=Scegli APE PDF Studio come app predefinita per i PDF nelle impostazioni Windows
 english.OpenDefaultApps=Choose APE PDF Studio as the default PDF app in Windows Settings
 italian.PdfThumbnails=Mostra miniature dei PDF in Esplora file (sostituisce il provider corrente)
@@ -99,6 +104,8 @@ italian.CliPath=Aggiungi APE PDF Studio al PATH (comando ape-pdf-cli, riaprire i
 english.CliPath=Add APE PDF Studio to PATH (ape-pdf-cli command, reopen your terminal)
 italian.CommandLine=Interfaccia da riga di comando:
 english.CommandLine=Command-line interface:
+italian.OldModuleError=Impossibile rimuovere un vecchio modulo di APE PDF Studio. Chiudi il programma e riprova.%n%1
+english.OldModuleError=Could not remove a previous APE PDF Studio module. Close the application and try again.%n%1
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -352,11 +359,73 @@ begin
   end;
 end;
 
+{ The flat modules shipped before the 2.0 package split are read-only.
+  Remove only these exact paths after the replacement files are installed.
+  Leave unknown files for the normal integrity check to reject. }
+function PlainEntry(Path: String; IsDirectory: Boolean): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(Path, Found) then exit;
+  try
+    { Reject reparse points, including junctions in the package path. }
+    Result := ((Found.Attributes and $400) = 0) and
+      (((Found.Attributes and $10) <> 0) = IsDirectory);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+procedure RemoveFlatModules(Directory, Names: String);
+var
+  Modules: TArrayOfString;
+  Index: Integer;
+  Path: String;
+begin
+  if not PlainEntry(Directory, True) then exit;
+  Modules := StringSplit(Names, [' '], stExcludeEmpty);
+  for Index := 0 to GetArrayLength(Modules) - 1 do begin
+    Path := Directory + '\' + Modules[Index] + '.cp314-win_amd64.pyd';
+    if not PlainEntry(Path, False) then continue;
+    { File mode handles read-only attributes. Never recurse or use a wildcard. }
+    if not DelTree(Path, False, True, False) then
+      RaiseException(FmtMessage(CustomMessage('OldModuleError'), [Path]));
+  end;
+end;
+
+procedure RemovePre20Modules;
+var
+  Directory: String;
+begin
+  Directory := ExpandConstant('{app}');
+  if not PlainEntry(Directory, True) then exit;
+  Directory := Directory + '\_internal';
+  if not PlainEntry(Directory, True) then exit;
+  Directory := Directory + '\ape_pdf_studio';
+  if not PlainEntry(Directory, True) then exit;
+  RemoveFlatModules(Directory + '\core',
+    'artifacts attachments document_info document_tools docx_export form_appearance ' +
+    'form_design form_detect_worker form_detector form_edit image_signature ink ink_geometry ' +
+    'metadata ocr page_coordinates page_tools paragraph_edit pdf_compression pdf_forms ' +
+    'pdf_links pdf_runtime pdf_scripts pdf_split picture_tools print_source private_work ' +
+    'provenance qt_worker_document recovery rpc_codec rpc_validation rpc_worker sandbox ' +
+    'security security_worker shell_metadata shell_worker signature_certificates text_edit ' +
+    'text_rewrite vector_page vector_protocol vector_worker worker_entry worker_process worker_protocol');
+  RemoveFlatModules(Directory + '\ui',
+    'attachments_dialog compression content_dialogs document_notice document_tab document_tabs ' +
+    'document_tools form_designer image_signature ink ink_toolbar inline_forms inline_text ' +
+    'licenses_dialog ocr page_number page_tiles page_tools pdf_view picture_tools print_dialog ' +
+    'printing properties_dialog remote_pdf settings_dialog signature_dialogs split_dialog ' +
+    'thumbnails update_checker update_installer updates_dialog vector_pages');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then ShellSlots(False);
   if CurStep = ssPostInstall then begin
     ShellInstallCompleted := True;
+    RemovePre20Modules;
     ConfigureCLIPath;
   end;
 end;

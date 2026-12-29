@@ -10,7 +10,7 @@ def main():
         os.environ['QT_QPA_PLATFORM'] = 'offscreen'
         # BLAS thread pools multiply virtual memory use inside bounded workers.
         os.environ['OPENBLAS_NUM_THREADS'] = '1'
-        from ape_pdf_studio.core.worker_entry import main as worker_main
+        from ape_pdf_studio.core.workers.worker_entry import main as worker_main
         return worker_main()
     if mode == ['--ape-cli']:
         del sys.argv[1]

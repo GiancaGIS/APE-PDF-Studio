@@ -57,6 +57,14 @@ def test_archive_notices_do_not_extract_untrusted_paths(tmp_path, monkeypatch):
     assert not (tmp_path / "LICENSE").exists()
 
 
+def test_qt_pdf_source_matches_the_exact_sdk_snapshot(monkeypatch):
+    monkeypatch.setattr(release_tools, "read_url", lambda url: b"0" * 64)
+    record = release_tools.qt_source_records("6.12.1", "6.12.1", "6.140.0", False)[-1]
+    assert record["filename"].startswith("6.12.1-0-202611261246")
+    assert "/6121/61400/" in record["url"]
+    assert len(record["sha256"]) == 64
+
+
 def test_offline_catalog_rejects_different_native_libraries(tmp_path, monkeypatch):
     monkeypatch.setattr(release_tools, "CACHE", tmp_path)
     monkeypatch.setattr(release_tools, "native_versions", lambda: {"Qt": "6.12.0"})
@@ -85,7 +93,7 @@ def small_release(tmp_path, monkeypatch):
     monkeypatch.setattr(release_tools, "LEGAL", legal)
     monkeypatch.setattr(release_tools, "CACHE", cache)
     monkeypatch.setattr(release_tools, "project_files", lambda: [source])
-    monkeypatch.setattr(release_tools, "verify_legal", lambda path: {"version": "1.2.0"})
+    monkeypatch.setattr(release_tools, "verify_legal", lambda path: {"version": "1.2.0", "author": "Test Publisher"})
     return SimpleNamespace(root=root, legal=legal, cache=cache, bundle=bundle, manifest=manifest, output=tmp_path / "release")
 
 
@@ -116,6 +124,7 @@ def test_release_archives_and_final_checksums_match_installer(small_release):
     assert len(sums) == 2
     assert sums[0] == f"{release_tools.digest(installer)}  {installer.name}"
     notes = (release.output / "RELEASE_NOTES.md").read_text()
+    assert "by Test Publisher" in notes
     assert "at no additional charge" in notes and "archive/refs/tags/v1.2.0.zip" in notes
     with (release.output / "APEPDFStudio-1.2.0-DependencySources.zip").open("ab") as archive:
         archive.write(b"tampering")

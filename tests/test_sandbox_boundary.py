@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import pytest
 
-from ape_pdf_studio.core.private_work import PrivateDirectory, cleanup_profiles
+from ape_pdf_studio.core.security.private_work import PrivateDirectory, cleanup_profiles
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Real Windows AppContainer and Job Objects")
 ROOT = Path(__file__).resolve().parents[1]

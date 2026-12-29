@@ -10,8 +10,8 @@ from pypdf.generic import ArrayObject, BooleanObject, DictionaryObject, NameObje
 
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.form_detector import detect_fields
-from ape_pdf_studio.core.worker_process import worker_command
+from ape_pdf_studio.core.forms.form_detector import detect_fields
+from ape_pdf_studio.core.workers.worker_process import worker_command
 from test_pdf_forms import form_pdf
 
 spec = importlib.util.spec_from_file_location('generate_form_preparation_example', Path(__file__).resolve().parents[1]/'scripts/examples/generate_form_preparation_example.py')
@@ -166,8 +166,8 @@ def test_scan_labels_use_local_rgb_ocr_when_models_available(flat_forms):
 def test_scan_label_language_reaches_detection_worker(tmp_path, language, label):
     import pymupdf
     from test_ocr import find_tessdata
-    from ape_pdf_studio.core.ocr import stage_tessdata
-    from ape_pdf_studio.core.sandbox import wrap_command
+    from ape_pdf_studio.core.documents.ocr import stage_tessdata
+    from ape_pdf_studio.core.security.sandbox import wrap_command
     models = find_tessdata((language,))
     source = tmp_path / "form-scan.pdf"
     with pymupdf.open() as document:

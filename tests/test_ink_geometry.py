@@ -1,7 +1,7 @@
 """Exact segment cuts, swept erasers and conservative curve flattening."""
 import math
 import pytest
-from ape_pdf_studio.core.ink_geometry import cut_paths, flatten
+from ape_pdf_studio.core.editing.ink_geometry import cut_paths, flatten
 
 
 def test_circle_cuts_between_sampled_vertices_and_keeps_both_sides():

@@ -9,7 +9,7 @@ from PySide6.QtCore import QSize
 from pypdf import PdfReader
 
 from ape_pdf_studio.core.broker_editor import BrokerEditor
-from ape_pdf_studio.ui.remote_pdf import RemoteDocument
+from ape_pdf_studio.ui.viewer.remote_pdf import RemoteDocument
 from test_gui import app, text_pdf, window, wait_for, wait_for_tiles
 
 ROOT = Path(__file__).resolve().parents[1]

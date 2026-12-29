@@ -11,8 +11,8 @@ import sys
 from time import perf_counter
 
 from ape_pdf_studio.core.broker_editor import BrokerEditor
-from ape_pdf_studio.core.private_work import PrivateDirectory
-from ape_pdf_studio.core.sandbox import wrap_command
+from ape_pdf_studio.core.security.private_work import PrivateDirectory
+from ape_pdf_studio.core.security.sandbox import wrap_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,8 +26,8 @@ import pstats
 import sys
 
 from ape_pdf_studio.core.editor import PDFEditor
-from ape_pdf_studio.core.qt_worker_document import Documents
-from ape_pdf_studio.core.security_worker import require_memory_limit
+from ape_pdf_studio.core.workers.qt_worker_document import Documents
+from ape_pdf_studio.core.workers.security_worker import require_memory_limit
 
 require_memory_limit(renderer=True)
 point = json.load(sys.stdin)
@@ -46,13 +46,13 @@ with profiler:
     finally:
         editor.close()
 stages = {
-    'copy': ('security.py', 'copy_checked'),
+    'copy': ('policy.py', 'copy_checked'),
     'parse_page': ('text_edit.py', 'text_spans'),
     'font': ('text_edit.py', 'replacement_font'),
     'layout': ('paragraph_edit.py', '_layout'),
     'rewrite': ('text_rewrite.py', 'rewrite_page'),
     'resource_transplant': ('text_rewrite.py', 'transplant_page'),
-    'preflight': ('security.py', 'check_pdf'),
+    'preflight': ('policy.py', 'check_pdf'),
     'renderer_load': ('qt_worker_document.py', 'document'),
 }
 stats = pstats.Stats(profiler).stats

@@ -9,11 +9,11 @@ from cryptography.hazmat.primitives.serialization import pkcs7
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, ByteStringObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
 
-from ape_pdf_studio.core import rpc_codec, rpc_validation
-from ape_pdf_studio.core.document_info import MAX_SIGNATURE_CERTIFICATES, inspect_document
+from ape_pdf_studio.core.workers import rpc_codec, rpc_validation
+from ape_pdf_studio.core.documents.document_info import MAX_SIGNATURE_CERTIFICATES, inspect_document
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.signature_certificates import read_signature_certificates
+from ape_pdf_studio.core.documents.signature_certificates import read_signature_certificates
 
 
 def add_pdfa(writer, part="2", level="B", attributes=True):

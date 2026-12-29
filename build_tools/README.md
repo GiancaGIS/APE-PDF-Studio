@@ -4,6 +4,9 @@ APE PDF Studio follows the same entry-point layout as OpenScan Studio.
 Run each packaging procedure on its native target platform, including Linux
 under WSL where available.
 
+Use Python 3.14 or later. For Windows builds, install the exact x64 CPython
+release pinned in [requirements-release.txt](../requirements-release.txt).
+
 From the repository root:
 
 | Task | Command |

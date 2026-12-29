@@ -21,7 +21,7 @@ from PySide6.QtCore import QEvent, QLockFile, QObject, QThread, QTimer, Qt, Sign
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from ..core.private_work import private_acl
+from ..core.security.private_work import private_acl
 from ..core.user_paths import user_path
 
 HEADER = struct.Struct('!I')

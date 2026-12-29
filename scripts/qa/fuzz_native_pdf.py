@@ -6,8 +6,8 @@ import sys
 
 
 def worker():
-    from ape_pdf_studio.core.sandbox import in_appcontainer
-    from ape_pdf_studio.core.security_worker import require_memory_limit
+    from ape_pdf_studio.core.security.sandbox import in_appcontainer
+    from ape_pdf_studio.core.workers.security_worker import require_memory_limit
     if os.name!='nt' or not in_appcontainer():return 2
     require_memory_limit()
     from PySide6.QtGui import QGuiApplication
@@ -17,7 +17,7 @@ def worker():
     result={}
     try:
         import pymupdf
-        from ape_pdf_studio.core.pdf_runtime import open_static_pdf
+        from ape_pdf_studio.core.security.pdf_runtime import open_static_pdf
         pymupdf.TOOLS.mupdf_display_errors(False)
         pymupdf.TOOLS.mupdf_display_warnings(False)
         with open_static_pdf('input.pdf') as doc:
@@ -46,8 +46,8 @@ def main():
     from pypdf.generic import DecodedStreamObject,DictionaryObject,NameObject
     root=Path(__file__).resolve().parents[2]
     sys.path.insert(0,str(root/'src'))
-    from ape_pdf_studio.core.private_work import PrivateDirectory
-    from ape_pdf_studio.core.sandbox import wrap_command
+    from ape_pdf_studio.core.security.private_work import PrivateDirectory
+    from ape_pdf_studio.core.security.sandbox import wrap_command
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cases',type=int,default=12)
     parser.add_argument('--seed',type=int,default=29147)
@@ -55,7 +55,7 @@ def main():
     parser.add_argument('--output',type=Path,default=root/'build/windows/native-fuzz.json')
     args=parser.parse_args()
     if os.name!='nt' or not 1<=args.cases<=10000 or not 1<=args.budget<=3600:raise SystemExit('Invalid Windows fuzz budgets')
-    runtime=root/'.dev-deps/sandbox-python'
+    runtime=root/'.dev-deps/sandbox-python-3.14.11'
     if not (runtime/'python.exe').is_file():raise SystemExit('Prepare the development sandbox runtime first')
     script=runtime/'ape_native_fuzz.py';shutil.copyfile(__file__,script)
     writer=PdfWriter();page=writer.add_blank_page(200,200)

@@ -10,6 +10,7 @@ from urllib.error import HTTPError,URLError
 from urllib.request import Request,urlopen
 
 from packaging.version import Version
+from packaging.specifiers import SpecifierSet
 
 ROOT=Path(__file__).resolve().parents[1]
 ADVISORY_REPOSITORIES=('py-pdf/pypdf','pymupdf/PyMuPDF')
@@ -23,14 +24,15 @@ class AdvisoryError(RuntimeError):
         self.rate_limited=rate_limited
 
 
-def advisories(repo):
+def advisories(repo, page=1):
     if repo not in ADVISORY_REPOSITORIES:
         raise ValueError('Unexpected advisory repository')
     headers={'Accept':'application/vnd.github+json','User-Agent':'APE-PDF-Studio-security-inventory',
              'X-GitHub-Api-Version':'2022-11-28'}
     token=os.environ.get('GITHUB_TOKEN','').strip()
     # Published public advisories do not require additional repository permissions.
-    request=Request(f'https://api.github.com/repos/{repo}/security-advisories?state=published&per_page=100',headers=headers)
+    suffix=f'&page={page}' if page>1 else ''
+    request=Request(f'https://api.github.com/repos/{repo}/security-advisories?state=published&per_page=100{suffix}',headers=headers)
     # A redirect must never forward the CI credential to another endpoint.
     if token:request.add_unredirected_header('Authorization',f'Bearer {token}')
     try:
@@ -53,11 +55,39 @@ def advisories(repo):
     try:
         if len(data)>MAX_ADVISORY_BYTES:raise ValueError('Advisory response too large')
         values=json.loads(data)
-        if not isinstance(values,list):raise ValueError('Invalid advisory feed')
-        return [{'id':v['ghsa_id'],'url':v['html_url'],'published':v['published_at'],
-                 'vulnerabilities':v.get('vulnerabilities',[])} for v in values]
+        if not isinstance(values,list) or len(values)>100:raise ValueError('Invalid advisory feed')
+        entries=[{'id':v['ghsa_id'],'url':v['html_url'],'published':v['published_at'],
+                  'vulnerabilities':v['vulnerabilities']} for v in values]
+        if any(not isinstance(v['vulnerabilities'],list) or not isinstance(v['id'],str) for v in entries):
+            raise ValueError('Invalid advisory records')
     except (ValueError,KeyError,TypeError,AttributeError,RecursionError):
         raise AdvisoryError('GitHub returned an invalid or oversized advisory feed.') from None
+    if len(entries)==100:
+        if page>=10:raise AdvisoryError('Advisory feed exceeds the page limit.')
+        entries.extend(advisories(repo,page+1))
+    return entries
+
+
+def affected_advisories(repo, feed, installed):
+    """Compare published ranges even when PyPI has no corresponding record."""
+    package=repo.split('/')[-1]
+    current=Version(installed[package])
+    # The local PyMuPDF wheel suffix denotes a native rebuild of the same bindings.
+    if package=='PyMuPDF' and current.post is not None:
+        current=Version(current.base_version)
+    matches=[]
+    for entry in feed:
+        for vulnerability in entry['vulnerabilities']:
+            target=vulnerability['package']
+            if target['ecosystem']!='pip' or target['name'].lower()!=package.lower():
+                continue
+            affected=vulnerability['vulnerable_version_range']
+            if not isinstance(affected,str) or not affected.strip():
+                raise ValueError('Missing affected range')
+            if SpecifierSet(affected).contains(current,prereleases=True):
+                matches.append(entry['id'])
+                break
+    return matches
 
 
 def inventory():
@@ -87,8 +117,14 @@ def main():
     errors={}
     if args.upstream:
         result['advisories']={}
+        result['affected_advisories']={}
         for repo in ADVISORY_REPOSITORIES:
-            try:result['advisories'][repo]=advisories(repo)
+            try:
+                feed=advisories(repo)
+                result['advisories'][repo]=feed
+                result['affected_advisories'][repo]=affected_advisories(repo,feed,result)
+            except (KeyError,ValueError,TypeError,AttributeError):
+                errors[repo]={'message':'Invalid advisory package or affected version range.'}
             except AdvisoryError as exc:
                 errors[repo]={'message':str(exc),'http_status':exc.status,'rate_limited':exc.rate_limited}
                 # Avoid a second request against an already exhausted API budget.
@@ -99,11 +135,20 @@ def main():
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(content,encoding='utf-8')
     else:print(content)
-    if args.release and (Version(result['pypdf'])<Version('6.21.4') or Version(result['MuPDF'])<Version('1.28.5')):
-        raise SystemExit('Release blocked: pypdf >=6.21.4 and native MuPDF >=1.28.5 are required.')
+    if args.release and (Version(result['pypdf'])<Version('7.4.2') or Version(result['MuPDF'])<Version('1.28.7')):
+        raise SystemExit('Release blocked: pypdf >=7.4.2 and native MuPDF >=1.28.7 are required.')
+    if args.release and Version(result['Qt']) < Version('6.12.1'):
+        raise SystemExit('Release blocked: Qt >=6.12.1 is required.')
+    if args.release and 'native' in result and (
+            Version(result['python']) < Version('3.14.11')
+            or Version(result['native']['CPython OpenSSL']) < Version('3.5.10')):
+        raise SystemExit('Release blocked: check Windows CPython and OpenSSL versions.')
     if errors:
         for repo,error in errors.items():print(f"{repo}: {error['message']}",file=sys.stderr)
         raise SystemExit('Upstream advisory check incomplete; see the security inventory report.')
+    for repo,matches in result.get('affected_advisories',{}).items():
+        if matches:
+            raise SystemExit(f"Review required for {repo}: {', '.join(matches)}")
 
 
 if __name__=='__main__':main()

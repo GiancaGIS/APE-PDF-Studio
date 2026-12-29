@@ -30,6 +30,12 @@ SOURCE_FILES = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "SOURCE_CODE.md",
                 "pyproject.toml", "requirements-release.txt", "requirements-native-build.txt", "AGENTS.md", ".gitignore", ".gitattributes",
                 "run_windows.bat", "run_linux.sh", "run_mac.command")
 NOTICE_SCHEMA = 2
+QT_PDF_SOURCES = {
+    ("6.12.1", "6.140.0"): (
+        "6.12.1-0-202611261246qtwebengine-everywhere-src-6.140.0.tar.xz",
+        "dcaf1b9e65457ae04d36964676db928e191de4023e56b9001aa1cd0b18c65e69",
+    ),
+}
 
 
 def digest(path):
@@ -116,8 +122,14 @@ def qt_source_records(qt_version, pyside_version, pdf_version, offline):
         pdf_digits = pdf_version.replace(".", "")
         base = ("https://download.qt.io/online/qtsdkrepository/all_os/extensions/qtwebengine/"
                 f"{qt_digits}/{pdf_digits}/src_doc_examples/extensions.qtwebengine.{qt_digits}.{pdf_digits}.src/")
-        index = CACHE / f"qtwebengine-{pdf_version}-index.json"
-        if offline:
+        # A Qt patch release can ship a different snapshot of the same PDF version.
+        index = CACHE / f"qtwebengine-{qt_version}-{pdf_version}-index.json"
+        snapshot = QT_PDF_SOURCES.get((qt_version, pdf_version))
+        if snapshot:
+            filename, checksum = snapshot
+            record = {"component": "Qt PDF/WebEngine (including PDFium/Chromium)", "version": pdf_version,
+                      "url": base + filename, "filename": filename, "sha256": checksum}
+        elif offline:
             record = json.loads(index.read_text(encoding="utf-8"))
         else:
             listing = read_url(base).decode()
@@ -228,6 +240,11 @@ def source_records(installed, offline=False):
         cached_native = CACHE / "native-versions.json"
         if not cached_native.is_file() or json.loads(cached_native.read_text()) != versions:
             raise RuntimeError("Cached native sources differ from the build libraries; prepare online again")
+        pdf_name = "Qt PDF/WebEngine (including PDFium/Chromium)"
+        snapshot = QT_PDF_SOURCES.get((versions["Qt"], versions[pdf_name]))
+        if snapshot and not any(r["component"] == pdf_name and
+                                (r["filename"], r.get("sha256")) == snapshot for r in records):
+            raise RuntimeError("Cached Qt PDF snapshot differs from the verified source")
         source_versions = {canonicalize_name(item["component"]): item["version"] for item in records}
         for name, package in installed.items():
             if name.startswith("pyside6") or name == "shiboken6":
@@ -250,7 +267,7 @@ def source_records(installed, offline=False):
     for name, package in sorted(installed.items()):
         if name.startswith("pyside6") or name == "shiboken6":
             continue  # Covered by the Qt and PySide source archives above.
-        upstream_version='1.28.2' if name=='pymupdf' and package.version=='1.28.2.post1285' else package.version
+        upstream_version='1.28.2' if name=='pymupdf' and package.version=='1.28.2.post1287' else package.version
         index = CACHE / f"{name}-{upstream_version}-pypi.json"
         if offline:
             data = json.loads(index.read_text(encoding="utf-8"))
@@ -265,7 +282,7 @@ def source_records(installed, offline=False):
                         "filename": archive["filename"], "sha256": archive["digests"]["sha256"]})
         if upstream_version!=package.version:
             records[-1]['upstream_version']=upstream_version
-            records[-1]['derivation']='build_tools/common/prepare_patched_mupdf.py; build_tools/windows/build_patched_mupdf.ps1; MuPDF 1.28.5'
+            records[-1]['derivation']='build_tools/common/prepare_patched_mupdf.py; build_tools/windows/build_patched_mupdf.ps1; MuPDF 1.28.7'
     python_version = ".".join(map(str, sys.version_info[:3]))
     records.append({"component": "CPython", "version": python_version,
                     "url": f"https://www.python.org/ftp/python/{python_version}/Python-{python_version}.tar.xz",
@@ -390,7 +407,7 @@ def prepare(project, installed, offline=False):
     shutil.copyfile(python_license, LEGAL / "Python-LICENSE.txt")
     (LEGAL / "upstream-notices.json").write_text(json.dumps(notices, indent=2), encoding="utf-8")
     inventory = {"application": "APE PDF Studio", "package": project["name"],
-                 "version": project["version"], "license": project["license"],
+                 "version": project["version"], "author": project["authors"][0]["name"], "license": project["license"],
                  "python": ".".join(map(str, sys.version_info[:3])), "platform": "Windows x64",
                  "native_libraries": native, "opencv_build": opencv,
                  "dependencies": [{"name": name, "version": package.version,
@@ -453,7 +470,7 @@ def release(bundle, output, installer=None):
                                 (installer, dependencies_archive)), encoding="ascii")
         (output / "RELEASE_NOTES.md").write_text(
             f"# APE PDF Studio {version}\n\n"
-            "PDF reader and editor by GiancaGIS, licensed under **GNU AGPLv3 only**.\n\n"
+            f"PDF reader and editor by {inventory['author']}, licensed under **GNU AGPLv3 only**.\n\n"
             "Windows x64; includes the GUI, CLI, optional Explorer previews, and local Italian/English OCR.\n\n"
             "Download the installer and its corresponding source from this release.\n\n"
             f"- `{installer.name}`\n- `{dependencies_archive.name}`\n"
@@ -511,12 +528,12 @@ def main():
     installed = packages(project)
     if args.freeze_requirements:
         lines = ["# Exact Windows release runtime/build dependencies; generated by prepare_release.py.",
-                 f"# CPython {'.'.join(map(str, sys.version_info[:3]))}; application {project['version']}."]
+                 f"# CPython {'.'.join(map(str, sys.version_info[:3]))}"]
         lines += [f"{name}=={package.version}" for name, package in sorted(installed.items())]
         (ROOT / "requirements-release.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     else:
         lock_text = (ROOT / "requirements-release.txt").read_text()
-        python_pin = re.search(r"^# CPython ([0-9.]+);", lock_text, re.MULTILINE)
+        python_pin = re.search(r"^# CPython ([0-9.]+)$", lock_text, re.MULTILINE)
         if not python_pin or python_pin[1] != ".".join(map(str, sys.version_info[:3])):
             raise RuntimeError("Release interpreter differs from the CPython version recorded in the lock")
         locked = set()
