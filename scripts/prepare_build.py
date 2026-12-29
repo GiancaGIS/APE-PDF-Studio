@@ -12,6 +12,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+STALE_METADATA = 'Application version, author or Python requirement differs from pyproject.toml'
 
 
 def requirements(root):
@@ -48,8 +49,8 @@ def inspect_environment(root=ROOT):
                 issues.append(f'{requirement.name}: {found}, required {requirement.specifier}')
     try:
         import pymupdf
-        if pymupdf.mupdf_version != '1.28.5':
-            issues.append('Native MuPDF: expected corrected version 1.28.5')
+        if pymupdf.mupdf_version != '1.28.7':
+            issues.append('Native MuPDF: expected corrected version 1.28.7')
     except ImportError:
         issues.append('Native MuPDF: not installed')
     project = tomllib.loads((root / 'pyproject.toml').read_text(encoding='utf-8'))['project']
@@ -60,8 +61,18 @@ def inspect_environment(root=ROOT):
         actual = direct.get('url', '').rstrip('/')
         if os.name == 'nt':
             actual, expected = actual.casefold(), expected.casefold()
-        if actual != expected or not direct.get('dir_info', {}).get('editable') or package.version != project['version']:
+        if actual != expected or not direct.get('dir_info', {}).get('editable'):
             issues.append('Application editable metadata does not match this checkout')
+        else:
+            # pytest and the development worker put src ahead of site-packages.
+            local = root / 'src/ape_pdf_studio.egg-info'
+            records = [package]
+            if local.is_dir():
+                records.append(metadata.PathDistribution(local))
+            if any(record.version != project['version'] or record.metadata.get('Author') != project['authors'][0]['name']
+                   or record.metadata.get('Requires-Python') != project['requires-python']
+                   for record in records):
+                issues.append(STALE_METADATA)
     except (metadata.PackageNotFoundError, ValueError, OSError):
         issues.append('Application editable metadata is missing')
     return dict(python=sys.executable, prefix=sys.prefix, version='.'.join(map(str, sys.version_info[:3])),
@@ -96,12 +107,16 @@ def prepare(root=ROOT, *, check_only=False):
     if information['issues']:
         if check_only:
             raise RuntimeError('Build environment needs preparation: ' + '; '.join(information['issues']))
-        print('Preparing pinned dependencies in virtualenv:', python, flush=True)
-        # Never substitute an upstream wheel for the corrected native engine.
-        run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-             root / 'build_tools/windows/build_patched_mupdf.ps1', '-PythonExe', python], root)
-        run([python, '-I', '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input',
-             '--find-links', root / '.dev-deps/patched-wheels', '-r', root / 'requirements-release.txt', '-e', str(root) + '[dev]'], root)
+        if information['issues'] == [STALE_METADATA]:
+            run([python, '-I', '-m', 'pip', 'install', '--no-index', '--no-build-isolation',
+                 '--no-deps', '--disable-pip-version-check', '-e', root], root)
+        else:
+            print('Preparing pinned dependencies in virtualenv:', python, flush=True)
+            # Never substitute an upstream wheel for the corrected native engine.
+            run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                 root / 'build_tools/windows/build_patched_mupdf.ps1', '-PythonExe', python], root)
+            run([python, '-I', '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input',
+                 '--find-links', root / '.dev-deps/patched-wheels', '-r', root / 'requirements-release.txt', '-e', str(root) + '[dev]'], root)
         # pytest puts src first; refresh stale egg-info there as well as dist-info.
         run([python, '-I', '-c', "from setuptools import setup; setup(script_args=['egg_info'])"], root)
         information = capture(inspect, root)

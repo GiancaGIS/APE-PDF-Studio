@@ -18,11 +18,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageB
 
 from ape_pdf_studio.ui.main_window import MainWindow
 from ape_pdf_studio.ui.theme import DEFAULT_THEME, THEMES, apply_theme, theme_colors, theme_color
-from ape_pdf_studio.ui.settings_dialog import SettingsDialog
+from ape_pdf_studio.ui.dialogs.settings_dialog import SettingsDialog
 from ape_pdf_studio.ui.exports import DocxExportJob, export_page_image
 from ape_pdf_studio.core.editor import PDFOperationError
-from ape_pdf_studio.ui.properties_dialog import PropertiesDialog
-from ape_pdf_studio.ui.content_dialogs import NoteDialog, TextEditDialog
+from ape_pdf_studio.ui.dialogs.properties_dialog import PropertiesDialog
+from ape_pdf_studio.ui.dialogs.content_dialogs import NoteDialog, TextEditDialog
 
 
 @pytest.fixture(scope="session")
@@ -228,7 +228,7 @@ def test_double_click_selects_word_and_reverse_drag(window):
 
 def test_search_no_match_and_empty_page_selection(window, tmp_path, app):
     window.search.setText("does-not-exist")
-    QTest.qWait(300)
+    wait_for(lambda: window.current.search_model.state == "done")
     assert "Nessun risultato" in window.search_status.text()
     blank = tmp_path / "blank.pdf"
     writer = PdfWriter()
@@ -547,7 +547,7 @@ def test_document_notices_follow_original_after_edit_save_undo(window, tmp_path,
 
 def test_signature_banner_opens_summary_and_certificate(window, tmp_path, monkeypatch):
     from test_document_info import add_signature, certificate_fixture
-    from ape_pdf_studio.ui.signature_dialogs import CertificateDialog, SignatureSummaryDialog
+    from ape_pdf_studio.ui.dialogs.signature_dialogs import CertificateDialog, SignatureSummaryDialog
 
     assert window.current.notice.signature_button.isHidden()
     cms, _, _ = certificate_fixture()
@@ -1089,7 +1089,7 @@ def test_security_rejects_active_pdf_before_qt_load(window, tmp_path, monkeypatc
     writer.write(source)
     errors = []
     monkeypatch.setattr(QMessageBox, "critical", lambda *_args: errors.append(_args[2]))
-    monkeypatch.setattr("ape_pdf_studio.ui.document_tab.QPdfDocument", lambda *_a: pytest.fail("active PDF reached Qt"))
+    monkeypatch.setattr("ape_pdf_studio.ui.viewer.document_tab.QPdfDocument", lambda *_a: pytest.fail("active PDF reached Qt"))
     previous = window.current
     window.open_pdf(source)
     assert window.tabs.count() == 1 and window.current is previous
@@ -1176,7 +1176,7 @@ def test_tiles_match_full_render_on_rotated_cropped_and_annotated_page(window, t
 
 
 def test_fast_zoom_keeps_requests_bounded_and_renders_the_final_view(window):
-    from ape_pdf_studio.ui.page_tiles import CACHE_BYTES
+    from ape_pdf_studio.ui.viewer.page_tiles import CACHE_BYTES
     viewer = window.current.viewer
     viewer.set_vector_enabled(False)
     QTest.qWait(50)
@@ -1456,6 +1456,73 @@ def test_context_note_uses_clicked_position_and_opens_edits_deletes_and_undoes(w
     window.undo()
     assert tab.viewer.notes[0][0]["text"] == "Nota precisa"
     menu.deleteLater()
+
+
+def test_note_drag_preview_commit_scroll_undo_and_click(window, monkeypatch):
+    tab = window.current
+    view = tab.viewer
+    viewport = view.viewport()
+    tab.apply_edit("add_note", 0, "Drag me", (115, 210))
+    tab.set_zoom(200)
+    view.verticalScrollBar().setValue(300)
+    QTest.qWait(50)
+    start = view.page_transform(0).map(QPointF(120, 217)).toPoint()
+    end = view.page_transform(0).map(QPointF(190, 272)).toPoint()
+    old_scroll = view.verticalScrollBar().value()
+    previous = tab.editor.path
+    opened = []
+    monkeypatch.setattr(window, "open_note", lambda *args: opened.append(args))
+    calls = []
+    original = tab.editor.call
+    def monitor(method, *args):
+        calls.append(method)
+        return original(method, *args)
+    monkeypatch.setattr(tab.editor, "call", monitor)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(viewport, (start + end) / 2)
+    QTest.mouseMove(viewport, end)
+    assert view._note_drag.preview is not None
+    assert view._note_drag.preview.x() == pytest.approx(185, abs=1)
+    assert tab.editor.path == previous and not calls
+    assert viewport.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+    assert not viewport.grab().isNull()
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    assert calls.count("move_note") == 1 and not opened
+    assert view.verticalScrollBar().value() == old_scroll
+    assert view.notes[0][0]["rect"] == pytest.approx((185, 265, 209, 289), abs=1)
+    assert view.note_at(end) == (0, 0) and view.note_at(start) is None
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=end)
+    assert opened == [(tab, 0, 0)]
+    window.undo()
+    assert tab.editor.path == previous and view.notes[0][0]["rect"] == (115, 210, 139, 234)
+    window.redo()
+    assert view.notes[0][0]["rect"] == pytest.approx((185, 265, 209, 289), abs=1)
+
+
+def test_note_drag_cancel_read_only_and_page_edges(window, monkeypatch):
+    tab = window.current
+    view = tab.viewer
+    tab.apply_edit("add_note", 0, "Stay here", (100, 150))
+    start = view.page_transform(0).map(QPointF(112, 162)).toPoint()
+    end = view.page_transform(0).map(QPointF(399, 599)).toPoint()
+    previous = tab.editor.path
+    opened = []
+    monkeypatch.setattr(window, "open_note", lambda *args: opened.append(args))
+    for mode in ("escape", "focus", "readonly", "locked", "return", "drop"):
+        view.editable = mode != "readonly"
+        view.notes[0][0]["movable"] = mode != "locked"
+        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(view.viewport(), end)
+        if mode == "escape":
+            QTest.keyClick(view, Qt.Key.Key_Escape)
+        elif mode == "focus":
+            window.zoom_combo.setFocus()
+            QTest.qWait(10)
+        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=start if mode == "return" else end)
+        assert view._note_drag is None and not opened
+        if mode != "drop":
+            assert tab.editor.path == previous, mode
+    assert view.notes[0][0]["rect"] == pytest.approx((376, 576, 400, 600))
 
 
 def test_toolbar_note_placement_is_cancelled_by_escape_and_creates_at_click(window, monkeypatch):

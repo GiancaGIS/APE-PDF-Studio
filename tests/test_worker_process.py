@@ -1,4 +1,5 @@
 """Both release and source builds keep every background job isolated."""
+from importlib.util import find_spec
 from pathlib import Path
 import subprocess
 import sys
@@ -7,10 +8,10 @@ import json
 import pytest
 from pypdf import PdfWriter
 
-from ape_pdf_studio.core.worker_process import worker_command
+from ape_pdf_studio.core.workers.worker_process import worker_command
 
 
-@pytest.mark.parametrize("kind", ["security", "vector", "docx", "ocr", "shell", "form_detect"])
+@pytest.mark.parametrize("kind", ["security", "vector", "docx", "ocr", "shell", "form_detect", "rpc", "compress"])
 def test_frozen_jobs_use_bundled_console_helper(monkeypatch, tmp_path, kind):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -27,7 +28,7 @@ def test_unix_bundle_reenters_its_native_executable_for_worker(monkeypatch, tmp_
     assert worker_command("rpc", "path with spaces") == [executable, "--ape-worker", "rpc", "path with spaces"]
 
 
-@pytest.mark.parametrize("kind", ["security", "vector", "shell", "form_detect"])
+@pytest.mark.parametrize("kind", ["security", "vector", "shell", "form_detect", "rpc"])
 def test_source_security_and_vectors_keep_isolated_interpreter(monkeypatch, tmp_path, kind):
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "pythonw.exe"))
@@ -35,6 +36,15 @@ def test_source_security_and_vectors_keep_isolated_interpreter(monkeypatch, tmp_
     assert command[0] == str(tmp_path / "python.exe")
     assert command[1] == "-I"
     assert Path(command[2]).name == kind + "_worker.py"
+    assert Path(command[2]).is_file()
+
+
+@pytest.mark.parametrize("kind", ["docx", "compress", "ocr"])
+def test_source_module_worker_is_importable(kind):
+    command = worker_command(kind, "path with spaces")
+    assert command[1:4] == ["-I", "-u", "-m"]
+    assert find_spec(command[4]) is not None
+    assert command[5:] == ["path with spaces"]
 
 
 def test_no_arbitrary_worker_modules():
@@ -92,7 +102,7 @@ def test_linux_renderer_loads_pdf_with_bounded_writable_mappings(tmp_path, monke
         editor.close()
     result = subprocess.run(
         [sys.executable, "-c", "import errno,mmap; "
-         "from ape_pdf_studio.core.security_worker import require_memory_limit; "
+         "from ape_pdf_studio.core.workers.security_worker import require_memory_limit; "
          "require_memory_limit(renderer=True); "
          "\ntry: mmap.mmap(-1, 800*1024**2, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)"
          "\nexcept OSError as exc: assert exc.errno == errno.ENOMEM"

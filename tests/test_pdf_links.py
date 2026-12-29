@@ -2,7 +2,7 @@
 import pytest
 from pypdf import PdfReader
 
-from ape_pdf_studio.core.pdf_links import allowed_url, read_links
+from ape_pdf_studio.core.security.pdf_links import allowed_url, read_links
 from test_pdf_forms import form_pdf
 
 

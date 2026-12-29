@@ -71,9 +71,10 @@ try {
     }
 
     $PythonExe = Initialize-APEBuildEnvironment $projectRoot $PythonExe ([bool]($SkipDependencyInstall -or $SkipBuild))
-    $versionOutput = & $PythonExe (Join-Path $PSScriptRoot 'windows_build_info.py')
+    $versionOutput = & $PythonExe (Join-Path $PSScriptRoot 'windows_build_info.py') --json
     if ($LASTEXITCODE -ne 0) { throw 'Interprete o versione progetto non supportati.' }
-    $appVersion = ([string]$versionOutput).Trim()
+    $projectInfo = $versionOutput | ConvertFrom-Json
+    $appVersion = $projectInfo.version
     if ($appVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Versione progetto non valida per la build.' }
     $privacyCheck = Join-Path $projectRoot 'build_tools\common\release_privacy.py'
     if (-not $SkipBuild) {
@@ -117,6 +118,10 @@ try {
     }
 
     $bundleDir = Join-Path $DistRoot 'APEPDFStudio'
+    $packageAudit = Join-Path $projectRoot 'build_tools\common\package_audit.py'
+    Write-Host '[APE] Verifico dati personali e provenienza dei componenti...'
+    & $PythonExe $packageAudit $bundleDir
+    if ($LASTEXITCODE -ne 0) { throw 'Controllo privacy o provenienza del pacchetto fallito.' }
     & $PythonExe $privacyCheck $bundleDir $LicenseFile
     if ($LASTEXITCODE -ne 0) { throw 'Il pacchetto contiene metadati di build locali o non è verificabile.' }
     & $PythonExe (Join-Path $projectRoot 'build_tools\common\prepare_bundle_integrity.py') --verify $bundleDir
@@ -128,7 +133,9 @@ try {
     foreach ($exeName in @('APEPDFStudio.exe', 'APEPDFWorker.exe', 'ape-pdf-cli.exe')) {
         $exePath = Join-Path $bundleDir $exeName
         if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) { throw "Eseguibile mancante: $exePath" }
-        $fileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exePath).ProductVersion
+        $fileInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
+        $fileVersion = $fileInfo.ProductVersion
+        if ($fileInfo.CompanyName -cne $projectInfo.author) { throw "Autore di $exeName diverso da pyproject.toml. Ricrea il pacchetto." }
         if ($fileVersion -ne $appVersion) { throw "Versione $exeName ($fileVersion) diversa da pyproject.toml ($appVersion). Ricrea il pacchetto." }
     }
     if (-not (Get-ChildItem -LiteralPath (Join-Path $bundleDir '_internal') -Filter 'python3*.dll' -File)) { throw 'Il pacchetto non contiene il runtime Python.' }
@@ -168,18 +175,39 @@ try {
         $signArguments=@('/DReleaseSign',('/SAPECodeSign='+$signCommand))
     }
     Write-Host '[APE] Compilo l''installer Inno Setup...'
-    & $InnoCompiler @signArguments "/DAppVersion=$appVersion" "/DDistDir=$bundleDir" "/DOutputDir=$installerStage" "/DLicensePath=$LicenseFile" (Join-Path $projectRoot 'build_tools\windows\APEPDFStudio.iss')
+    & $InnoCompiler @signArguments "/DDistDir=$bundleDir" "/DOutputDir=$installerStage" "/DLicensePath=$LicenseFile" (Join-Path $projectRoot 'build_tools\windows\APEPDFStudio.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Compilazione Inno Setup fallita.' }
+    # Inno Setup pads string resources with spaces.
+    $setupInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($stagedInstaller)
+    if ($setupInfo.ProductVersion.TrimEnd() -ne $appVersion -or $setupInfo.CompanyName.TrimEnd() -cne $projectInfo.author) {
+        throw 'Versione o autore del setup diversi da pyproject.toml.'
+    }
     if ($Release) {
         & (Join-Path $PSScriptRoot 'sign_windows_release.ps1') -BundleDir $bundleDir -Installer $stagedInstaller -CertificateThumbprint $CertificateThumbprint -TimestampServer $TimestampServer
     }
     & $PythonExe $privacyCheck $stagedInstaller
     if ($LASTEXITCODE -ne 0) { throw "Controllo dei metadati locali nell'installer fallito." }
+    $sources = Join-Path $releaseDir "APEPDFStudio-$appVersion-DependencySources.zip"
+    & $PythonExe $packageAudit $bundleDir --installer $stagedInstaller --license $LicenseFile --sources $sources
+    if ($LASTEXITCODE -ne 0) { throw 'Verifica del contenuto finale del setup fallita.' }
     & $PythonExe (Join-Path $projectRoot 'build_tools\common\prepare_release.py') --bundle $bundleDir --output $releaseDir --installer $stagedInstaller
     if ($LASTEXITCODE -ne 0) { throw 'Finalizzazione manifesti release fallita.' }
+    $audit = Get-Content -LiteralPath (Join-Path $projectRoot 'build\privacy-review\windows-package-audit.json') -Raw | ConvertFrom-Json
+    $sums = Get-Content -LiteralPath (Join-Path $releaseDir "APEPDFStudio-$appVersion-SHA256SUMS.txt")
+    foreach ($asset in @($stagedInstaller, $sources)) {
+        $name = [IO.Path]::GetFileName($asset)
+        $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($audit.sha256.$name -ne $hash -or $sums -notcontains "$hash  $name") {
+            throw 'Gli hash degli artefatti non corrispondono alla verifica privacy.'
+        }
+    }
     $null = New-Item -ItemType Directory -Path $outputDir -Force
     $installer = Join-Path $outputDir $installerName
-    Move-Item -LiteralPath $stagedInstaller -Destination $installer -Force
+    if (Test-Path -LiteralPath $installer -PathType Leaf) {
+        [IO.File]::Replace($stagedInstaller, $installer, (Join-Path $installerStage 'previous-setup.bin'))
+    } else {
+        Move-Item -LiteralPath $stagedInstaller -Destination $installer
+    }
     Write-Host "Installer pronto: $installer"
 }
 finally {

@@ -1,9 +1,10 @@
 """Shared color palettes for stylesheets, custom painting and icons."""
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.resources import files
 from string import Template
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDir, Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -19,14 +20,14 @@ class ColorTheme:
 
 
 THEMES = {
-    "blue": ColorTheme("Blu (predefinito)", "#386ea8", "#2d5d91"),
-    "teal": ColorTheme("Petrolio", "#267a86", "#1f6570"),
-    "green": ColorTheme("Verde salvia", "#34755d", "#28634e"),
-    "graphite": ColorTheme("Grigio grafite", "#576675", "#455461"),
-    "violet": ColorTheme("Violetto", "#8961bb", "#7851aa"),
-    "coral": ColorTheme("Corallo", "#a34840", "#8b3933"),
-    "ochre": ColorTheme("Ocra", "#87601d", "#714e15"),
-    "raspberry": ColorTheme("Rosa lampone", "#a04472", "#8c355f"),
+    "blue": ColorTheme("Blu (predefinito)", "#2461d6", "#184eb9"),
+    "teal": ColorTheme("Petrolio", "#007780", "#005e69"),
+    "green": ColorTheme("Verde salvia", "#197552", "#125c40"),
+    "graphite": ColorTheme("Grigio grafite", "#475970", "#344357"),
+    "violet": ColorTheme("Violetto", "#7040cc", "#5930ac"),
+    "coral": ColorTheme("Corallo", "#c23f38", "#a32d2a"),
+    "ochre": ColorTheme("Ocra", "#94600c", "#794b04"),
+    "raspberry": ColorTheme("Rosa lampone", "#b22167", "#931952"),
 }
 
 
@@ -62,9 +63,9 @@ def theme_colors(name, dark=False):
             "accent_dark": _mix(accent, "#ffffff", .25), "on_accent": "#121823",
             "text": "#e8edf5", "muted": "#b7c1d1", "subtle": "#a2aec2",
             "icon": _mix(accent, "#bdc7d8", .4),
-            "window": "#1d242f", "surface": "#252d39", "base": "#2c3543", "sidebar": "#222a36",
-            "selected": tint(.84), "pressed": tint(.73), "border": "#404c5e",
-            "strong_border": tint(.60), "canvas": "#151b24", "shadow": "#0e1219",
+            "window": "#191f2c", "surface": "#212a3b", "base": "#293447", "sidebar": "#1d2534",
+            "selected": tint(.77), "pressed": tint(.65), "border": "#3e4c63",
+            "strong_border": tint(.53), "canvas": "#111724", "shadow": "#090e17",
             "notice": tint(.82), "notice_border": tint(.60), "notice_hover": tint(.71),
             "disabled": "#252c37", "disabled_text": "#8793a5", "tooltip": "#151b24",
             "modified": "#533b19", "modified_border": "#977443", "modified_text": "#ffe1ab",
@@ -78,13 +79,13 @@ def theme_colors(name, dark=False):
     return {
         "accent": theme.accent, "accent_hover": theme.hover,
         "accent_dark": _mix(theme.accent, "#1f2937", .45), "on_accent": "#ffffff",
-        "text": "#283446", "muted": "#6e7b8e", "subtle": "#8591a3",
-        "icon": _mix(theme.accent, "#6e7b8e", .55),
-        "window": tint(.965), "surface": tint(.99), "base": "#ffffff", "sidebar": tint(.975),
-        "selected": tint(.90), "pressed": tint(.83), "border": tint(.84),
-        "strong_border": tint(.55), "canvas": tint(.92), "shadow": tint(.78),
-        "notice": tint(.55), "notice_border": tint(.35),
-        "notice_hover": tint(.47), "disabled": "#eef1f5", "disabled_text": "#9aa4b2",
+        "text": "#1c2940", "muted": "#4c5f78", "subtle": "#61738b",
+        "icon": _mix(theme.accent, "#4c5f78", .35),
+        "window": tint(.955), "surface": tint(.985), "base": "#ffffff", "sidebar": tint(.97),
+        "selected": tint(.88), "pressed": tint(.79), "border": _mix(theme.accent, "#dee5ef", .94),
+        "strong_border": tint(.54), "canvas": _mix(theme.accent, "#e5eaf2", .96), "shadow": "#bdc8d7",
+        "notice": tint(.84), "notice_border": tint(.58),
+        "notice_hover": tint(.73), "disabled": "#eef1f5", "disabled_text": "#8c98ab",
         "tooltip": "#283446",
         "modified": "#f2b544", "modified_border": "#c68d24", "modified_text": "#392807",
         "modified_hover": "#e5a42f",
@@ -95,40 +96,63 @@ def theme_colors(name, dark=False):
     }
 
 
+def dark_appearance():
+    app = QApplication.instance()
+    return bool(app and app.property("darkAppearance"))
+
+
 def theme_color(role, name=None):
     app = QApplication.instance()
     if name is None:
         name = app.property("colorTheme") if app else DEFAULT_THEME
-    return theme_colors(normalize_theme(name), bool(app and app.property("darkAppearance")))[role]
+    return theme_colors(normalize_theme(name), dark_appearance())[role]
 
 _STYLE_TEMPLATE = """
 QWidget { color: $text; font-family: 'Segoe UI'; font-size: 13px; }
-QMainWindow, QWidget#Welcome, QDialog { background: $window; }
+QMainWindow, QDialog { background: $window; }
+QWidget#Welcome { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $selected,stop:0.5 $window,stop:1 $canvas); }
 QLabel { background: transparent; }
-QLabel#StartTitle { font-size: 26px; font-weight: 600; color: $accent_dark; }
+QLabel#StartTitle { font-size: 28px; font-weight: 700; color: $text; }
 QLabel#Caption { font-size: 13px; color: $muted; }
-QLabel#Accent { font-size: 10px; font-weight: 600; color: $subtle; padding-top: 12px; }
+QLabel#Accent { font-size: 11px; font-weight: 600; color: $muted; padding-top: 6px; }
+QFrame#MeasureBar { background: $surface; border-bottom: 1px solid $border; }
+QFrame#MeasureBar QLabel { color: $accent_dark; font-weight: 600; }
+QFrame#MeasureBar QToolButton { padding: 4px; }
+QFrame#SearchBar { background: $base; border: 1px solid $strong_border; border-radius: 12px; }
+QFrame#SearchBar QLineEdit { background: transparent; padding: 3px; border: 0; }
+QFrame#SearchBar QLabel { background: transparent; color: $muted; padding: 0 3px; }
+QFrame#SearchBar QToolButton { padding: 2px; }
 QFrame#StartCard { background: $base; border: 1px solid $border; border-radius: 18px; }
 QFrame#PrintCard { background: $base; border: 1px solid $border; border-radius: 12px; }
 QScrollArea#PrintOptions, QScrollArea#PrintOptions > QWidget > QWidget { background: $window; }
 QDialog#PrintDialog QComboBox { padding-right: 26px; }
 QDialog#PrintDialog QComboBox::drop-down { width: 24px; }
-QDialog#PrintDialog QComboBox::down-arrow { width: 0; height: 0; }
+QDialog#PrintDialog QComboBox::down-arrow, FieldCombo::down-arrow { image: none; width: 0; height: 0; }
 QDialog#PrintDialog QProgressBar { border: 1px solid $border; border-radius: 6px; text-align: center; background: $surface; }
 QDialog#PrintDialog QProgressBar::chunk { background: $selected; border-radius: 5px; }
-QMenuBar { background: $surface; color: $muted; padding: 1px 8px; border-bottom: 1px solid $border; }
-QMenuBar::item { padding: 4px 8px; background: transparent; }
-QMenuBar::item:selected { background: $selected; border-radius: 3px; }
-QMenu { background: $base; border: 1px solid $border; padding: 4px; }
-QMenu::item { padding: 7px 26px 7px 10px; border-radius: 3px; }
+QMenuBar { background: $surface; color: $text; padding: 2px 8px; border-bottom: 1px solid $border; }
+QMenuBar::item { padding: 4px 10px; background: transparent; }
+QMenuBar::item:selected { background: $selected; color: $accent_dark; border-radius: 5px; }
+QMenuBar::item:pressed { background: $accent; color: $on_accent; }
+QMenu { background: $base; border: 1px solid $border; padding: 5px; }
+QMenu::item { padding: 7px 26px 7px 10px; border-radius: 6px; }
 QMenu::item:selected { background: $selected; color: $accent_dark; }
 QMenu::item:disabled { color: $disabled_text; }
 QMenu::separator { height: 1px; background: $border; margin: 4px 7px; }
 QToolBar { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $base,stop:1 $surface); border: 0; border-bottom: 1px solid $border; spacing: 3px; padding: 5px 8px; }
 QToolBar::separator { background: $border; width: 1px; margin: 4px 7px; }
 QToolButton { background: transparent; padding: 5px 6px; border: 1px solid transparent; border-radius: 7px; }
-QToolButton:hover, QToolButton:checked { background: $selected; border-color: $strong_border; }
+QToolButton:hover, QToolButton:focus { background: $selected; border-color: $strong_border; }
+QToolButton:checked { background: $selected; border-color: $accent; color: $accent_dark; }
 QToolButton:pressed { background: $pressed; }
+QToolButton#ToolGroupButton { padding-right: 16px; font-weight: 600; }
+QToolButton#ToolGroupButton:open { background: $selected; border-color: $strong_border; color: $accent_dark; }
+QToolButton#ToolGroupButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
+QMenu#ToolGrid { padding: 1px; }
+QLabel#ToolGroup { color: $accent_dark; font-size: 12px; font-weight: 600; padding: 5px 10px; background: $selected; border-radius: 6px; }
+QToolButton#ToolTile { min-width: 90px; min-height: 48px; padding: 5px 8px; font-size: 12px; border-radius: 8px; }
+QToolButton#ToolTile:focus { background: $selected; border-color: $accent; }
+QToolButton#ToolTile:disabled { background: transparent; border-color: transparent; }
 QToolBar#InkToolbar { background: $surface; border-bottom: 1px solid $border; padding: 4px 8px; spacing: 3px; }
 QToolButton#InkTool:checked { background: $selected; color: $accent_dark; border: 1px solid $strong_border; }
 QToolButton#InkStyleButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
@@ -138,17 +162,26 @@ QToolButton:disabled { color: $disabled_text; }
 QToolButton::menu-button { border: 0; border-left: 1px solid $border; width: 14px; }
 QPushButton { background: $base; border: 1px solid $border; border-radius: 8px; padding: 8px 12px; }
 QPushButton:hover { background: $selected; border-color: $strong_border; }
+QPushButton:focus { border-color: $accent; }
+QPushButton:pressed { background: $pressed; }
+QDialogButtonBox QPushButton:default { background: $accent; color: $on_accent; border-color: $accent; }
+QDialogButtonBox QPushButton:default:hover { background: $accent_hover; }
+QDialogButtonBox QPushButton:default:disabled, QPushButton:disabled { background: $disabled; border-color: $border; color: $disabled_text; }
 QPushButton#Primary { background: $accent; color: $on_accent; border: 0; font-weight: 600; padding: 10px 16px; }
 QPushButton#Primary:hover { background: $accent_hover; }
 QPushButton#RecentFile { text-align: left; padding: 7px 10px; font-size: 12px; border-color: transparent; }
 QLineEdit, QAbstractSpinBox, QComboBox, QTextEdit, QPlainTextEdit { background: $surface; border: 1px solid $border; border-radius: 6px; padding: 4px 7px; selection-background-color: $accent; selection-color: $on_accent; }
-QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QTextEdit:focus, QPlainTextEdit:focus { border-color: $strong_border; background: $base; }
+QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QTextEdit:focus, QPlainTextEdit:focus { border-color: $accent; background: $base; }
+QComboBox::drop-down { border: 0; width: 18px; }
+QComboBox::drop-down:hover { background: $selected; border-radius: 5px; }
+QComboBox::down-arrow { image: url(apeicons:chevron-down.svg); width: 14px; height: 14px; }
+QComboBox QAbstractItemView { background: $base; border: 1px solid $border; selection-background-color: $selected; selection-color: $accent_dark; }
 QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled { color: $disabled_text; background: $disabled; }
 QCheckBox:disabled, QRadioButton:disabled { color: $disabled_text; }
 QTabWidget::pane { border: 0; }
 QTabBar { background: $window; }
 QTabBar::tab { background: $window; color: $muted; padding: 8px 12px; margin-right: 3px; border-top-left-radius: 7px; border-top-right-radius: 7px; min-width: 70px; }
-QTabBar::tab:selected { background: $base; color: $accent; border-bottom: 2px solid $strong_border; }
+QTabBar::tab:selected { background: $base; color: $accent; border-bottom: 2px solid $accent; }
 QTabBar::tab:hover { background: $selected; }
 QTabWidget#DocumentTabs::pane { background: $base; }
 QTabBar#DocumentTabBar { background: $canvas; border-bottom: 1px solid $border; }
@@ -161,7 +194,7 @@ QTabBar#DocumentTabBar::tab {
 }
 QTabBar#DocumentTabBar::tab:first { margin-left: 8px; }
 QTabBar#DocumentTabBar::tab:hover { background: $selected; color: $accent_dark; border-color: $strong_border; border-bottom-color: transparent; }
-QTabBar#DocumentTabBar::tab:selected { background: $base; color: $accent_dark; border-color: $strong_border; border-bottom-color: $accent; }
+QTabBar#DocumentTabBar::tab:selected { background: $base; color: $accent; border-color: $border; border-bottom-color: $accent; }
 QTabBar#DocumentTabBar[activePane="false"]::tab:selected { background: $surface; color: $muted; border-bottom-color: $strong_border; }
 QTabBar#DocumentTabBar::scroller { width: 64px; }
 QTabBar#DocumentTabBar QToolButton[tabScroll="true"] { background: $canvas; color: $accent; border: 1px solid $border; border-radius: 6px; padding: 0; margin: 7px 2px; }
@@ -170,7 +203,8 @@ QTabBar#DocumentTabBar QToolButton[tabScroll="true"]:disabled { color: $disabled
 QToolButton#DocumentTabClose { background: transparent; border: 0; border-radius: 6px; padding: 0; }
 QToolButton#DocumentTabClose:hover { background: $pressed; }
 QToolButton#DocumentTabClose:pressed { background: $strong_border; }
-QTabWidget#Sidebar QTabBar::tab { min-width: 0; padding: 7px 8px; font-size: 11px; }
+QTabWidget#Sidebar QTabBar::tab { min-width: 0; padding: 7px 7px; font-size: 12px; }
+QTabWidget#Sidebar QTabBar::tab:selected { background: $selected; color: $accent_dark; }
 QListWidget, QTreeView, QListView { background: $sidebar; border: 0; outline: 0; }
 QTreeView::item, QListView::item { padding: 5px 4px; }
 QTreeView::item:selected, QListView::item:selected { background: $selected; color: $accent_dark; }
@@ -193,21 +227,29 @@ QFrame#DocumentNotice[securityWarning="true"] { background: $warning; border-bot
 QFrame#DocumentNotice[securityWarning="true"] QLabel { color: $warning_text; }
 QFrame#DocumentNotice[securityWarning="true"] QToolButton { color: $warning_text; border-color: $warning_border; }
 QFrame#DocumentNotice[securityWarning="true"] QToolButton:hover { background: $warning_hover; }
-QLabel#BrandName { color: $accent; font-size: 11px; font-weight: 600; }
+QLabel#BrandName { color: $accent; font-size: 13px; font-weight: 700; }
 QLabel#DocumentBadge { background: $selected; border-radius: 14px; }
-QToolButton#PrimaryTool { background: $selected; color: $accent_dark; border-color: $border; }
+QToolButton#PrimaryTool { background: $selected; color: $accent_dark; border-color: $strong_border; font-weight: 600; }
 QToolButton#PrimaryTool:hover { background: $pressed; }
 QToolButton#PrimaryTool:disabled { background: $window; color: $disabled_text; border-color: $disabled; }
 QPushButton#Primary:disabled { background: $disabled; color: $disabled_text; }
 QLineEdit:read-only { background: $sidebar; color: $muted; }
-QStatusBar QLabel#DocumentState { background: $selected; color: $muted; border-radius: 5px; padding: 2px 8px; }
+QStatusBar QLabel#DocumentState { background: $selected; color: $accent_dark; border-radius: 8px; padding: 2px 9px; }
 QLabel#DialogTitle { font-size: 20px; font-weight: 600; color: $accent_dark; }
 QLabel#SectionTitle { color: $accent_dark; font-size: 13px; font-weight: 600; }
 QLabel#MetadataWarning { background: $metadata_warning; color: $metadata_text; border-radius: 8px; padding: 10px; font-size: 12px; }
 QLabel#MetadataFeedback { color: $accent_dark; font-size: 12px; }
 QDialog#NoteDialog { background: $note; }
 QDialog#NoteDialog QPlainTextEdit { background: $note_input; border-color: $note_border; }
-QFrame#InlineTextToolbar { background: $surface; border: 1px solid $strong_border; border-radius: 8px; }
+QFrame#InlineTextToolbar { background: $base; border: 1px solid $strong_border; border-radius: 12px; }
+QFrame#InlineTextToolbar QToolButton { padding: 4px; font-weight: 600; }
+QFrame#InlineTextToolbar QToolButton::menu-indicator { image: none; width: 0; }
+QFrame#InlineTextToolbar QToolButton#Primary { background: $accent; color: $on_accent; }
+QFrame#InlineTextToolbar QToolButton#Primary:hover { background: $accent_hover; }
+QFrame#InlineTextToolbar QToolButton#Primary:disabled { background: $disabled; color: $disabled_text; }
+QFrame#InlineTextToolbar QComboBox, QFrame#InlineTextToolbar QDoubleSpinBox { padding: 4px 5px; }
+QFrame#InlineTextToolbar QPushButton { padding: 5px 8px; }
+QFrame#InlineTextToolbar QLabel#Scope { color: $accent_dark; font-weight: 600; }
 QLabel#EditFeedback { color: $error; font-size: 12px; }
 QFrame#CompletionToast { background: $surface; border: 1px solid $strong_border; border-radius: 12px; }
 QLabel#ToastSuccess { background: $selected; color: $accent; border-radius: 16px; font-size: 21px; font-weight: 600; }
@@ -218,12 +260,13 @@ QTabWidget#PropertiesTabs::pane { background: $base; border: 1px solid $border; 
 QTabWidget#PropertiesTabs QScrollArea, QTabWidget#PropertiesTabs QScrollArea > QWidget > QWidget { background: $base; }
 QTabWidget#PropertiesTabs QTabBar::tab { min-width: 0; padding: 9px 14px; }
 QTableWidget#MetadataTable { background: $base; alternate-background-color: $sidebar; border: 1px solid $border; border-radius: 6px; gridline-color: $border; }
-QHeaderView::section { background: $selected; color: $muted; padding: 7px; border: 0; }
+QHeaderView::section { background: $selected; color: $accent_dark; font-weight: 600; padding: 7px; border: 0; }
 QPlainTextEdit#XmpSource { font-family: 'Consolas'; font-size: 12px; }
 QScrollBar:vertical { width: 10px; background: transparent; margin: 2px; }
 QScrollBar::handle:vertical { background: $strong_border; border-radius: 3px; min-height: 26px; }
 QScrollBar:horizontal { height: 10px; background: transparent; margin: 2px; }
 QScrollBar::handle:horizontal { background: $strong_border; border-radius: 3px; min-width: 26px; }
+QScrollBar::handle:hover { background: $accent; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { background: $tooltip; color: #ffffff; border: 0; padding: 5px; }
@@ -234,6 +277,7 @@ def stylesheet(name=DEFAULT_THEME, dark=False):
 
 
 def apply_theme(app: QApplication, name=DEFAULT_THEME, mode=DEFAULT_MODE):
+    QDir.setSearchPaths("apeicons", [str(files("ape_pdf_studio").joinpath("assets"))])
     name = normalize_theme(name)
     dark = is_dark_mode(mode)
     colors = theme_colors(name, dark)

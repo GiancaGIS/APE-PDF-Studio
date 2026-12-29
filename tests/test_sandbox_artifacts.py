@@ -11,14 +11,14 @@ from types import SimpleNamespace
 import pytest
 from pypdf import PdfReader, PdfWriter
 
-from ape_pdf_studio.core.artifacts import open_artifact, read_artifact
+from ape_pdf_studio.core.security.artifacts import open_artifact, read_artifact
 from ape_pdf_studio.core.broker_editor import BrokerEditor
-from ape_pdf_studio.core import rpc_codec
-from ape_pdf_studio.core.document_info import DocumentInfo
+from ape_pdf_studio.core.workers import rpc_codec
+from ape_pdf_studio.core.documents.document_info import DocumentInfo
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.private_work import PrivateDirectory, tree_bytes
-from ape_pdf_studio.core.sandbox import sandbox_command
-from ape_pdf_studio.core.security import SecurityReport
+from ape_pdf_studio.core.security.private_work import PrivateDirectory, tree_bytes
+from ape_pdf_studio.core.security.sandbox import sandbox_command
+from ape_pdf_studio.core.security.policy import SecurityReport
 from test_sandbox_boundary import boundary, ready, running, assert_exited
 
 
@@ -262,7 +262,8 @@ def test_valid_reply_control_is_accepted(reply_fixture):
 
 
 @pytest.mark.parametrize("attack", ("outside_path", "boolean_index", "invalid_flag", "extra_state",
-                                    "unknown_finding", "nonfinite", "overflow", "zero_area", "invalid_note"))
+                                    "unknown_finding", "nonfinite", "overflow", "zero_area", "invalid_note",
+                                    "invalid_movable", "unexpected_move_result"))
 def test_hostile_worker_reply_keeps_last_accepted_state(reply_fixture, attack):
     fixture = reply_fixture
     state = dict(fixture.state)
@@ -284,7 +285,11 @@ def test_hostile_worker_reply_keeps_last_accepted_state(reply_fixture, attack):
     elif attack == "zero_area":
         value = [[0, 0, 0, 10]]
     elif attack == "invalid_note":
-        method, value = "notes", {0: [dict(index=0, rect=[0, 0, 10, 10], text=["invalid text"])]}
+        method, value = "notes", {0: [dict(index=0, rect=[0, 0, 10, 10], text=["invalid text"], movable=True)]}
+    elif attack == "invalid_movable":
+        method, value = "notes", {0: [dict(index=0, rect=[0, 0, 10, 10], text="text", movable=1)]}
+    elif attack == "unexpected_move_result":
+        method, value = "move_note", True
     fixture.respond(dict(ok=True, state=state, value=value))
     with pytest.raises(PDFOperationError, match="risposta non valida"):
         fixture.editor._exchange(dict(method=method))

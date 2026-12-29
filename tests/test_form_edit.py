@@ -5,7 +5,7 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObjec
 
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.pdf_forms import COMBO, MULTISELECT
+from ape_pdf_studio.core.forms.pdf_forms import COMBO, MULTISELECT
 from test_pdf_forms import form_pdf
 
 
@@ -208,7 +208,7 @@ def test_type_change_on_rotated_scaled_pages(form_pdf,tmp_path,rotation):
         editor.update_form_fields(rows,[],editor.path)
         assert by_name(editor)['consenso'].widgets==original
         editor.fill_form({'consenso':'Test'},editor.path)
-        from ape_pdf_studio.core.form_appearance import display_copy
+        from ape_pdf_studio.core.forms.form_appearance import display_copy
         import pymupdf
         data=display_copy(editor.path.read_bytes())
         with pymupdf.open(stream=data,filetype='pdf') as pdf:

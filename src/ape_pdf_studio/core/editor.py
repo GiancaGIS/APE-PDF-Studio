@@ -21,13 +21,13 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Highlight, Text
 from pypdf.generic import ArrayObject, FloatObject, NameObject, DictionaryObject, DecodedStreamObject, TextStringObject, NumberObject
 
-from .document_info import inspect_document
-from .metadata import EDITABLE_FIELDS, MetadataSnapshot, read_metadata, valid_xml_text, write_metadata
+from .documents.document_info import inspect_document
+from .documents.metadata import EDITABLE_FIELDS, MetadataSnapshot, read_metadata, valid_xml_text, write_metadata
 from .errors import PDFOperationError, PDFPasswordRequired, PDFSecurityError
-from .security import SecurityReport, check_pdf, configure_parser, copy_checked
-from .page_coordinates import to_pdf, from_pdf, displayed_size
-from .provenance import propagate_zone
-from .private_work import PrivateDirectory, check_budget
+from .security.policy import SecurityReport, check_pdf, configure_parser, copy_checked
+from .documents.page_coordinates import to_pdf, from_pdf, displayed_size
+from .security.provenance import propagate_zone
+from .security.private_work import PrivateDirectory, check_budget
 
 
 class PDFEditor:
@@ -58,11 +58,12 @@ class PDFEditor:
             self._temp.cleanup()
             raise PDFOperationError(tr('Impossibile leggere il PDF: {0}', exc)) from exc
         self._revisions: list[Path] = [original]
+        self._attachment_flags = {original: "attachments" in self.security_report.findings}
         self._index = 0
         self._saved_index = 0
         self.output_path = self.source
         self._password = password
-        from .text_edit import TextCache
+        from .editing.text_edit import TextCache
         self._text_cache = TextCache()
 
     @property
@@ -120,6 +121,17 @@ class PDFEditor:
                 raise PDFOperationError(tr("Il documento deve contenere almeno una pagina."))
             if copy_metadata:
                 self._copy_metadata(writer, reader)
+                # Page rebuilds do not copy the catalog's embedded files.
+                root = reader.root_object
+                if ("/Names" in root and isinstance(root["/Names"], DictionaryObject)
+                        and "/EmbeddedFiles" in root["/Names"]):
+                    if "/Names" not in writer.root_object:
+                        writer.root_object[NameObject("/Names")] = DictionaryObject()
+                    names = writer.root_object["/Names"]
+                    if "/EmbeddedFiles" not in names:
+                        names[NameObject("/EmbeddedFiles")] = root["/Names"]["/EmbeddedFiles"].clone(writer)
+                if "/AF" in root and "/AF" not in writer.root_object:
+                    writer.root_object[NameObject("/AF")] = root["/AF"].clone(writer)
             with candidate.open("wb") as stream:
                 writer.write(stream)
             propagate_zone(candidate, self.path, *origins)
@@ -145,14 +157,16 @@ class PDFEditor:
         self._text_cache.invalidate()
         obsolete = self._revisions[self._index + 1:]
         for old in obsolete:
+            self._attachment_flags.pop(old, None)
             if old != self.source:
                 old.unlink(missing_ok=True)
         if self._saved_index > self._index:
             self._saved_index = -1
         self._revisions = self._revisions[: self._index + 1] + [candidate]
         self._index += 1
+        self._attachment_flags[candidate] = "attachments" in report.findings
         self.security_report = SecurityReport(
-            tuple(sorted(set(self.security_report.findings) | set(report.findings))),
+            tuple(sorted((set(self.security_report.findings) - {"attachments"}) | set(report.findings))),
             self.security_report.memory_limited and report.memory_limited,
         )
 
@@ -160,6 +174,30 @@ class PDFEditor:
     def _valid_page(page: int, count: int) -> None:
         if not 0 <= page < count:
             raise PDFOperationError(tr('Pagina non valida: {0}.', page + 1))
+
+    def attachments(self):
+        from .documents.attachments import list_files
+        with self._reader() as reader:
+            return list_files(reader)
+
+    def add_attachment(self, snapshot, name, revision):
+        from .documents.attachments import add_file
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Riapri la gestione degli allegati."))
+        self._commit(lambda w, r: add_file(w, r, snapshot, name), copy_metadata=False)
+
+    def remove_attachment(self, index, revision):
+        from .documents.attachments import remove_file
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Riapri la gestione degli allegati."))
+        self._commit(lambda w, r: remove_file(w, r, index), copy_metadata=False)
+
+    def extract_attachment(self, index, artifact, revision, expected_suffix):
+        from .documents.attachments import extract_file
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Riapri la gestione degli allegati."))
+        with self._reader() as reader:
+            return extract_file(reader, index, artifact, expected_suffix)
 
     def metadata(self) -> MetadataSnapshot:
         if self.encrypted:
@@ -172,7 +210,7 @@ class PDFEditor:
 
     def signature_certificates(self, index: int):
         """Read the certificates of a signature from the untouched revision."""
-        from .signature_certificates import read_signature_certificates
+        from .documents.signature_certificates import read_signature_certificates
 
         if type(index) is not int or not 0 <= index < len(self.document_info.signatures):
             raise PDFOperationError(tr("Firma digitale non disponibile."))
@@ -205,15 +243,15 @@ class PDFEditor:
 
     def interactions(self):
         """Inspect links and static fields in the already checked revision."""
-        from .pdf_links import read_links
-        from .pdf_forms import read_fields
+        from .security.pdf_links import read_links
+        from .forms.pdf_forms import read_fields
         with PdfReader(self.path) as reader:
             if reader.is_encrypted and not reader.decrypt(self._password or ""):
                 raise PDFPasswordRequired(tr("Password necessaria o non corretta."))
             return read_links(reader), read_fields(reader)
 
     def fill_form(self, values: dict, revision: str | Path) -> None:
-        from .pdf_forms import read_fields, validate_changes, write_values
+        from .forms.pdf_forms import read_fields, validate_changes, write_values
         if Path(revision) != self.path:
             raise PDFOperationError(tr("Il documento è cambiato. Riapri il modulo prima di compilare."))
         with self._reader() as reader:
@@ -229,34 +267,76 @@ class PDFEditor:
         self._commit(op, copy_metadata=False)
 
     def insert_blank(self, index: int, reference: int = 0, paper: str = 'same') -> None:
-        from .document_tools import insert_blank
+        from .editing.document_tools import insert_blank
         self._commit(lambda writer, reader: insert_blank(writer, reader, index, reference, paper))
 
     def add_watermark(self, text, size, color, opacity, angle) -> None:
-        from .document_tools import watermark
+        from .editing.document_tools import watermark
         self._commit(lambda writer, reader: watermark(writer, reader, text, size, color, opacity, angle))
 
+    def _require_revision(self, revision):
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Ripeti l'operazione."))
+
+    def organize_pages(self, action, pages, position, revision):
+        from .editing.page_tools import organize
+        self._require_revision(revision)
+        self._commit(lambda w, r: organize(w, r, action, pages, position), copy_metadata=action == "delete")
+
+    def insert_pages(self, snapshot, pages, position, revision):
+        from .editing.page_tools import import_pages
+        self._require_revision(revision)
+        check_pdf(snapshot)
+        self._commit(lambda w, r: import_pages(w, r, snapshot, pages, position),
+                     copy_metadata=False, origins=(snapshot,))
+
+    def update_bookmarks(self, rows, revision):
+        from .editing.page_tools import bookmarks
+        self._require_revision(revision)
+        self._commit(lambda w, r: bookmarks(w, r, rows), copy_metadata=False)
+
+    def number_pages(self, start, placement, total, size, revision):
+        from .editing.page_tools import number_pages
+        self._require_revision(revision)
+        self._commit(lambda w, r: number_pages(w, r, start, placement, total, size), copy_metadata=False)
+
+    def pictures(self, page):
+        from .editing.picture_tools import pictures
+        with self._reader() as reader:
+            return pictures(reader, page)
+
+    def edit_picture(self, page, index, rect, angle, asset, revision):
+        from .editing.picture_tools import edit_picture
+        self._require_revision(revision)
+        self._commit(lambda w, r: edit_picture(w, r, page, index, rect, angle, asset), copy_metadata=False)
+
+    def prepare_stamp(self, text, rgb, asset, raster):
+        from .editing.picture_tools import stamp
+        if self.encrypted:
+            raise PDFOperationError(tr("I PDF protetti sono in sola lettura."))
+        return stamp(text, rgb, asset, raster)
+
     def prepare_signature(self, source, asset, raster):
-        from .image_signature import prepare
+        from .editing.image_signature import prepare
         if self.encrypted:
             raise PDFOperationError(tr('I PDF protetti sono in sola lettura.'))
         return prepare(source, asset, raster)
 
     def insert_signature(self, page, asset, rect, revision):
-        from .image_signature import insert
+        from .editing.image_signature import insert
         if str(revision) != str(self.path):
             raise PDFOperationError(tr("Il documento è cambiato. Ripeti l'operazione."))
         self._commit(lambda writer, reader: insert(writer, reader, page, asset, rect))
 
     def ink(self):
-        from .ink import read_ink
+        from .editing.ink import read_ink
         with PdfReader(self.path) as reader:
             if reader.is_encrypted and not reader.decrypt(self._password or ''):
                 raise PDFPasswordRequired(tr("Password necessaria o non corretta."))
             return read_ink(reader)
 
     def update_ink(self, strokes, deleted, revision, replaced=()) -> None:
-        from .ink import apply_ink
+        from .editing.ink import apply_ink
         if str(revision) != str(self.path):
             raise PDFOperationError(tr("Il documento è cambiato. Ripeti l'operazione."))
         if not isinstance(strokes, list) or not isinstance(deleted, list) or not isinstance(replaced, (list, tuple)):
@@ -276,7 +356,7 @@ class PDFEditor:
         self._commit(op)
 
     def create_form_fields(self, proposals: list, revision: str | Path) -> None:
-        from .form_design import create_fields
+        from .forms.form_design import create_fields
         if Path(revision) != self.path:
             raise PDFOperationError(tr("Il documento è cambiato. Ripeti la preparazione del modulo."))
 
@@ -288,12 +368,12 @@ class PDFEditor:
         self._commit(op, copy_metadata=False)
 
     def form_design(self):
-        from .form_edit import design_fields
+        from .forms.form_edit import design_fields
         with self._reader() as reader:
             return design_fields(reader)
 
     def update_form_fields(self, proposals: list, deleted: list, revision: str | Path) -> None:
-        from .form_edit import apply_design, design_fields, validate_design
+        from .forms.form_edit import apply_design, design_fields, validate_design
         if Path(revision) != self.path:
             raise PDFOperationError(tr("Il documento è cambiato. Ripeti la preparazione del modulo."))
         with self._reader() as reader:
@@ -362,8 +442,35 @@ class PDFEditor:
             copy_checked(incoming, snapshot)
             report = check_pdf(snapshot)
             self._commit(op, origins=(snapshot,))
-        self.security_report = SecurityReport(tuple(sorted(set(self.security_report.findings) | set(report.findings))),
+        self.security_report = SecurityReport(tuple(sorted(set(self.security_report.findings) | (set(report.findings) - {"attachments"}))),
                                               self.security_report.memory_limited and report.memory_limited)
+
+    @staticmethod
+    def _note_rect(page, position, size):
+        width, height = displayed_size(page)
+        if (not isinstance(position, (tuple, list)) or len(position) != 2 or
+                any(type(v) not in (int, float) or not 0 <= v <= limit for v, limit in zip(position, (width, height))) or
+                any(not math.isfinite(v) or v <= 0 for v in (width, height, *size))):
+            raise PDFOperationError(tr("Scegli un punto all'interno della pagina."))
+        w, h = min(width, size[0]), min(height, size[1])
+        x, y = min(position[0], width - w), min(position[1], height - h)
+        x0, y0 = to_pdf(page, x, y)
+        x1, y1 = to_pdf(page, x + w, y + h)
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+    @staticmethod
+    def _note_bounds(page, note):
+        left, bottom, right, top = map(float, note["/Rect"])
+        x0, y0 = from_pdf(page, left, bottom)
+        x1, y1 = from_pdf(page, right, top)
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+    @staticmethod
+    def _note_movable(note):
+        # Older pypdf Text annotations wrote /Flags instead of the standard /F.
+        flags = note.get("/F", note.get("/Flags", 0))
+        # ReadOnly and Locked both prohibit changing the annotation's position.
+        return isinstance(flags, int) and not flags & (64 | 128)
 
     def add_note(self, page: int, message: str, position=None) -> None:
         message = message.strip()
@@ -376,15 +483,14 @@ class PDFEditor:
             self._valid_page(page, len(reader.pages))
             writer.clone_document_from_reader(reader)
             target = writer.pages[page]
-            width, height = displayed_size(target)
-            x, y = position if position is not None else (max(0, width - 60), 36)
-            if not all(math.isfinite(v) for v in (x, y)) or not (0 <= x <= width and 0 <= y <= height):
-                raise PDFOperationError(tr("Scegli un punto all'interno della pagina."))
-            x, y = min(x, max(0, width - 24)), min(y, max(0, height - 24))
-            corners = [to_pdf(target, px, py) for px, py in ((x, y), (min(width, x + 24), min(height, y + 24)))]
-            rect = (min(p[0] for p in corners), min(p[1] for p in corners),
-                    max(p[0] for p in corners), max(p[1] for p in corners))
+            point = position
+            if point is None:
+                width, height = displayed_size(target)
+                point = (max(0, width - 60), min(36, height))
+            rect = self._note_rect(target, point, (24, 24))
             note = Text(rect=rect, text=message, open=False, flags=4)
+            note.pop("/Flags", None)
+            note[NameObject("/F")] = NumberObject(4)
             note[NameObject("/Name")] = NameObject("/Comment")
             note[NameObject("/C")] = ArrayObject([FloatObject(v) for v in (1, .84, .2)])
             appearance = DecodedStreamObject()
@@ -409,16 +515,39 @@ class PDFEditor:
                     note = reference.get_object()
                     if note.get("/Subtype") != "/Text" or "/Rect" not in note:
                         continue
-                    x0, y0, x1, y1 = map(float, note["/Rect"])
-                    points = [from_pdf(page, x, y) for x, y in ((x0, y0), (x1, y1))]
                     entries.append({"index": index, "text": str(note.get("/Contents", "")),
-                                    "rect": (min(p[0] for p in points), min(p[1] for p in points),
-                                             max(p[0] for p in points), max(p[1] for p in points))})
+                                    "rect": self._note_bounds(page, note),
+                                    "movable": not self.encrypted and self._note_movable(note)})
                 if entries:
                     result[number] = entries
             return result
         finally:
             reader.close()
+
+    def move_note(self, page: int, index: int, position, revision: Path) -> None:
+        """Move the existing annotation in displayed points, retaining its appearance and links."""
+        self._require_revision(revision)
+        if type(page) is not int or type(index) is not int:
+            raise PDFOperationError(tr("La nota non è più disponibile."))
+
+        def op(writer, reader):
+            self._valid_page(page, len(reader.pages))
+            writer.clone_document_from_reader(reader)
+            target = writer.pages[page]
+            annotations = target.get("/Annots", ArrayObject()).get_object()
+            if not 0 <= index < len(annotations):
+                raise PDFOperationError(tr("La nota non è più disponibile."))
+            note = annotations[index].get_object()
+            if note.get("/Subtype") != "/Text" or "/Rect" not in note or not self._note_movable(note):
+                raise PDFOperationError(tr("Impossibile spostare questa nota."))
+            left, top, right, bottom = self._note_bounds(target, note)
+            size = right - left, bottom - top
+            if any(length > limit for length, limit in zip(size, displayed_size(target))):
+                raise PDFOperationError(tr("Impossibile spostare questa nota."))
+            rect = self._note_rect(target, position, size)
+            note[NameObject("/Rect")] = ArrayObject([FloatObject(v) for v in rect])
+
+        self._commit(op)
 
     def update_note(self, page: int, index: int, message: str | None):
         if message is not None and (not message.strip() or len(message) > 32768 or not valid_xml_text(message)):
@@ -442,9 +571,46 @@ class PDFEditor:
         if kind not in ("highlight", "underline") or not rectangles:
             raise PDFOperationError(tr("Seleziona del testo da evidenziare o sottolineare."))
 
-        def op(writer: PdfWriter, reader: PdfReader) -> None:
-            self._valid_page(page, len(reader.pages))
-            writer.append(reader)
+        self._mark_groups([(page, rectangles)], kind)
+
+    def add_measurements(self, records, revision):
+        from .editing.measurement_annotations import add_measurements
+        if self.encrypted:
+            raise PDFOperationError(tr("I PDF protetti sono in sola lettura."))
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Ripeti la misurazione."))
+
+        def op(writer, reader):
+            writer.clone_document_from_reader(reader)
+            add_measurements(writer, records)
+
+        self._commit(op, copy_metadata=False)
+
+    def highlight_search(self, groups, revision):
+        from .documents.search import MAX_RECTS, MAX_RESULTS
+        if self.encrypted:
+            raise PDFOperationError(tr("I PDF protetti sono in sola lettura."))
+        if revision != self.path:
+            raise PDFOperationError(tr("Il documento è cambiato. Ripeti la ricerca."))
+        if not isinstance(groups, list) or not 1 <= len(groups) <= MAX_RESULTS:
+            raise PDFOperationError(tr("La selezione di testo non è valida."))
+        remaining = MAX_RECTS
+        for page, rectangles in groups:
+            if type(page) is not int or not isinstance(rectangles, list) or not rectangles:
+                raise PDFOperationError(tr("La selezione di testo non è valida."))
+            remaining -= len(rectangles)
+            if remaining < 0:
+                raise PDFOperationError(tr("La selezione di testo non è valida."))
+        self._mark_groups(groups, "highlight")
+
+    def _mark_groups(self, groups, kind):
+        def op(writer, reader):
+            writer.clone_document_from_reader(reader)
+            for page, rectangles in groups:
+                self._valid_page(page, len(reader.pages))
+                annotate(writer, page, rectangles)
+
+        def annotate(writer, page, rectangles):
             target = writer.pages[page]
             box = target.cropbox
             x0, y0, x1, y1 = map(float, box)
@@ -464,7 +630,8 @@ class PDFEditor:
             quads = []
             points = []
             for left, top, right, bottom in rectangles:
-                if right <= left or bottom <= top:
+                if (any(type(v) not in (int, float) or not math.isfinite(v) or abs(v) > 1e7
+                        for v in (left, top, right, bottom)) or right <= left or bottom <= top):
                     raise PDFOperationError(tr("La selezione di testo non è valida."))
                 for x, y in ((left, top), (right, top), (left, bottom), (right, bottom)):
                     px, py = pdf_point(x, y)
@@ -501,7 +668,7 @@ class PDFEditor:
             reader.close()
 
     def write_repaired_metadata_copy(self, artifact: Path) -> None:
-        from .pdf_scripts import repair_metadata_references
+        from .security.pdf_scripts import repair_metadata_references
 
         workspace = Path(self._temp.name)
         check_budget(workspace, self.path.stat().st_size)
@@ -526,17 +693,17 @@ class PDFEditor:
             raise
 
     def paragraph_at(self, page, position):
-        from .paragraph_edit import paragraph_at
+        from .editing.paragraph_edit import paragraph_at
         self._text_revision()
         return paragraph_at(self.path, page, position, self._text_cache)
 
     def paragraph_boxes(self, page):
-        from .paragraph_edit import paragraph_boxes
+        from .editing.paragraph_edit import paragraph_boxes
         self._text_revision()
         return paragraph_boxes(self.path, page, self._text_cache)
 
     def new_paragraph_at(self, page, position):
-        from .paragraph_edit import new_paragraph_at
+        from .editing.paragraph_edit import new_paragraph_at
         self._text_revision()
         return new_paragraph_at(self.path, page, position, self._text_cache)
 
@@ -544,7 +711,7 @@ class PDFEditor:
         return self.text_preview(target, text, size, alignment)
 
     def text_preview(self, target, text, size, alignment=None, formatting=None, artifact=None):
-        from .text_edit import layout_info
+        from .editing.text_edit import layout_info
         self._text_revision(target)
         return layout_info(self.path, target, text, size, alignment, self._text_cache, artifact, formatting)
 
@@ -563,12 +730,12 @@ class PDFEditor:
         self._edit_text(target, text, size, alignment, formatting)
 
     def text_boxes(self, page):
-        from .text_edit import editable_boxes
+        from .editing.text_edit import editable_boxes
         self._text_revision()
         return editable_boxes(self.path, page, self._text_cache)
 
     def text_at(self, page, position):
-        from .text_edit import find_target
+        from .editing.text_edit import find_target
         self._text_revision()
         try:
             return find_target(self.path, page, position, self._text_cache)
@@ -589,7 +756,7 @@ class PDFEditor:
         self._edit_text(target, '', target.size, None, delete=True)
 
     def _edit_text(self, target, text, size, alignment, formatting=None, *, delete=False):
-        from .text_edit import replace_content
+        from .editing.text_edit import replace_content
         def op(writer, reader):
             self._valid_page(target.page, len(reader.pages))
             replace_content(writer, reader, self.path, target, text, size, alignment,
@@ -598,23 +765,35 @@ class PDFEditor:
 
     def apply_ocr(self, result: str | Path, revision: str | Path) -> None:
         """Import a completed OCR job as one undoable edit, rejecting stale results."""
+        self._check_ocr_source(result, revision)
+
+        def op(writer, reader):
+            with PdfReader(result) as recognized:
+                self._check_ocr_pages(reader, recognized)
+                writer.clone_document_from_reader(recognized)
+                writer.pdf_header = recognized.pdf_header
+
+        self._commit(op, copy_metadata=False)
+
+    def validate_ocr(self, result, revision):
+        self._check_ocr_source(result, revision)
+        with self._reader() as reader, PdfReader(result) as recognized:
+            self._check_ocr_pages(reader, recognized)
+
+    def _check_ocr_source(self, result, revision):
         if self.encrypted:
             raise PDFOperationError(tr("I PDF protetti sono in sola lettura."))
         if Path(revision) != self.path:
             raise PDFOperationError(tr("Il documento è cambiato durante l'OCR. Ripeti il riconoscimento."))
         check_pdf(Path(result))
 
-        def op(writer, reader):
-            with PdfReader(result) as recognized:
-                if len(recognized.pages) != len(reader.pages) or any(
-                        tuple(a.mediabox) != tuple(b.mediabox) or tuple(a.cropbox) != tuple(b.cropbox)
-                        or a.rotation != b.rotation or a.get("/UserUnit", 1) != b.get("/UserUnit", 1)
-                        for a, b in zip(recognized.pages, reader.pages)):
-                    raise PDFOperationError(tr("Il risultato OCR non corrisponde alle pagine del documento."))
-                writer.clone_document_from_reader(recognized)
-                writer.pdf_header = recognized.pdf_header
-
-        self._commit(op, copy_metadata=False)
+    @staticmethod
+    def _check_ocr_pages(reader, recognized):
+        if len(recognized.pages) != len(reader.pages) or any(
+                tuple(a.mediabox) != tuple(b.mediabox) or tuple(a.cropbox) != tuple(b.cropbox)
+                or a.rotation != b.rotation or a.get("/UserUnit", 1) != b.get("/UserUnit", 1)
+                for a, b in zip(recognized.pages, reader.pages)):
+            raise PDFOperationError(tr("Il risultato OCR non corrisponde alle pagine del documento."))
 
     def _atomic_write(self, writer: PdfWriter, destination: Path) -> Path:
         destination = user_path(destination)
@@ -662,18 +841,28 @@ class PDFEditor:
         self._saved_index = self._index
         return destination
 
+    def _select_revision(self, index):
+        path = self._revisions[index]
+        if path not in self._attachment_flags:
+            # A restarted worker initially knows only the restored revision.
+            self._attachment_flags[path] = "attachments" in check_pdf(path, self._password).findings
+        findings = set(self.security_report.findings) - {"attachments"}
+        if self._attachment_flags[path]:
+            findings.add("attachments")
+        self.security_report = SecurityReport(tuple(sorted(findings)), self.security_report.memory_limited)
+        self._text_cache.invalidate()
+        self._index = index
+
     def undo(self) -> bool:
         if not self.can_undo:
             return False
-        self._text_cache.invalidate()
-        self._index -= 1
+        self._select_revision(self._index - 1)
         return True
 
     def redo(self) -> bool:
         if not self.can_redo:
             return False
-        self._text_cache.invalidate()
-        self._index += 1
+        self._select_revision(self._index + 1)
         return True
 
     def close(self) -> None:

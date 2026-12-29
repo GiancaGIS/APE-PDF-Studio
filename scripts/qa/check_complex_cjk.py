@@ -21,7 +21,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 from ape_pdf_studio.core.broker_editor import BrokerEditor
-from ape_pdf_studio.ui.remote_pdf import RemoteDocument
+from ape_pdf_studio.ui.viewer.remote_pdf import RemoteDocument
 
 
 def diagnose(source, output):

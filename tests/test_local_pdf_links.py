@@ -10,9 +10,9 @@ from PySide6.QtGui import QDesktopServices
 from test_gui import app, text_pdf, window
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFSecurityError
-from ape_pdf_studio.core.form_appearance import display_copy
-from ape_pdf_studio.core.print_source import PrintSource
-from ape_pdf_studio.core.security import check_pdf, inspect_reader
+from ape_pdf_studio.core.forms.form_appearance import display_copy
+from ape_pdf_studio.core.documents.print_source import PrintSource
+from ape_pdf_studio.core.security.policy import check_pdf, inspect_reader
 
 
 def uri_action(uri):

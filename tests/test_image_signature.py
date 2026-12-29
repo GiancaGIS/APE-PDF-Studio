@@ -16,8 +16,8 @@ from test_pdf_forms import form_pdf
 from test_document_tools import colored_bounds
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.print_source import PrintSource
-from ape_pdf_studio.core.rpc_validation import result
+from ape_pdf_studio.core.documents.print_source import PrintSource
+from ape_pdf_studio.core.workers.rpc_validation import result
 
 
 @pytest.fixture

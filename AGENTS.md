@@ -10,8 +10,12 @@ PDFs. Windows x64 is the verified platform; macOS and Linux require testing on
 their respective systems. Document processing is local.
 
 - `src/ape_pdf_studio/app.py`: GUI startup and forwarding to the existing instance.
-- `src/ape_pdf_studio/ui/`: windows, tabs, inline controls, rendering and local IPC.
-- `src/ape_pdf_studio/core/`: broker, workers, security, PDF operations and history.
+- `src/ape_pdf_studio/ui/`: main window, shared UI and local IPC. Feature packages
+  include `viewer/`, `dialogs/`, `drawing/`, `forms/`, `printing/` and `updates/`.
+- `src/ape_pdf_studio/core/`: broker, editor, CLI and shared services. Use
+  `documents/` for document data and conversion, `editing/` for content changes,
+  `forms/` for form operations, `security/` for policy and isolation, and
+  `workers/` for process entry points and IPC.
 - `src/ape_pdf_studio/locales/`: English, Spanish and French catalogs; application
   string keys are in Italian.
 - `native/`: AppContainer launcher and Windows File Explorer integration.
@@ -39,7 +43,7 @@ existing names and style; avoid reorganizations unrelated to the task.
 - Treat files, metadata, annotations and IPC responses as untrusted data.
   Validate schemas, sizes, counts, finite coordinates and paths before use.
   Do not introduce `pickle`, arbitrary commands or imports controlled by messages.
-- Open MuPDF documents through `core/pdf_runtime.py::open_static_pdf`, which
+- Open MuPDF documents through `core/security/pdf_runtime.py::open_static_pdf`, which
   disables JavaScript. Temporary PDFium display and print copies must continue
   to strip disabled actions.
 - Embedded JavaScript and local/relative links alone do not prevent reading a
@@ -83,6 +87,8 @@ existing names and style; avoid reorganizations unrelated to the task.
 
 ## Environment and verification
 
+Running from source requires Python 3.14 or later, as specified by
+`project.requires-python` in `pyproject.toml`.
 Use `.venv-build/Scripts/python.exe` for Windows development and testing. Exact
 release dependency and interpreter versions are in `requirements-release.txt`;
 native build tool versions are in `requirements-native-build.txt`.
@@ -126,9 +132,9 @@ $agentTestTemp = 'build/pytest-agent-' + [guid]::NewGuid().ToString('N')
 
 ## Dependencies, builds and delivery
 
-- Do not bump the application version for an ordinary change. When a task
-  requires a version change, align `pyproject.toml`, `__version__` and the other
-  release references already maintained by the scripts.
+- Do not bump the application version for an ordinary change. Maintain the
+  application version and author only in `pyproject.toml` under `project.version`
+  and `project.authors[0].name`. The app and installers derive them from there.
 - For security updates, align project constraints, release pins, startup checks
   and inventory gates. Check official advisories and rerun the audit: do not
   ignore a CVE merely to make the pipeline pass.
@@ -145,6 +151,30 @@ $agentTestTemp = 'build/pytest-agent-' + [guid]::NewGuid().ToString('N')
 - When reporting completion, describe the result, checks actually performed
   and any limitations. Distinguish source changes, rebuilt installers and GitHub
   pipeline runs actually performed: do not present them as equivalent.
+
+### Privacy and library provenance before publication
+
+- Check every final package and release attachment on each target platform.
+  Run `build_tools/common/release_privacy.py` on the bundle and final artifacts.
+  Also inspect extracted payloads, nested archives, PyInstaller modules, native
+  binaries, resources and metadata. Repeat after rebuilding, repacking or signing.
+- Check for personal files, names, private email addresses, account and machine
+  identifiers, local paths, credentials, keys, logs and debug data. Include
+  archive owners, embedded image metadata, `direct_url.json` and residual
+  `RECORD` entries for local installation files. Preserve intentional public
+  authorship and required third-party credits.
+- Trace every bundled module and native library, including indirect dependencies
+  and files picked up from the build machine, to project sources, documented
+  dependencies or verified platform runtimes. Compare hashes against build
+  manifests, package records or trusted originals. Verify project-specific
+  patches against the repository and build instructions.
+- Block publication if private data, personal or unrelated custom libraries,
+  components of unknown origin or uninspected payloads remain. Correct the
+  build inputs or packaging rules, rebuild and verify the resulting files.
+- Match each final SHA-256 to the release manifest. Keep a redacted report
+  under the ignored `build/privacy-review/` directory with filenames, hashes,
+  checks, findings and limitations. Keep reports and raw logs out of Git and
+  release assets. Never commit personal search values.
 
 ### License audit for distribution
 

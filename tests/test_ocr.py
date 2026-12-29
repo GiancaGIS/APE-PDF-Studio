@@ -10,7 +10,7 @@ from pypdf.generic import NameObject, NumberObject
 
 from ape_pdf_studio.core.editor import PDFEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.ocr import prepare_tessdata, recognize_pdf
+from ape_pdf_studio.core.documents.ocr import prepare_tessdata, recognize_pdf
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def localized_scan(tmp_path, language):
 @pytest.mark.parametrize("language", ("spa", "fra", "spa+eng", "fra+eng"))
 def test_real_spanish_and_french_ocr_preserves_scan(localized_scan, language, tmp_path):
     import hashlib
-    from ape_pdf_studio.core.ocr import MODEL_HASHES
+    from ape_pdf_studio.core.documents.ocr import MODEL_HASHES
     source, models, expected = localized_scan
     original = source.read_bytes()
     for code in language.split("+"):
@@ -67,7 +67,7 @@ def test_real_spanish_and_french_ocr_preserves_scan(localized_scan, language, tm
 
 def test_ocr_models_cover_all_interface_languages():
     from ape_pdf_studio.core.localization import LANGUAGES as UI_LANGUAGES
-    from ape_pdf_studio.core.ocr import LANGUAGES, MODEL_HASHES
+    from ape_pdf_studio.core.documents.ocr import LANGUAGES, MODEL_HASHES
     codes = {"it": "ita", "en": "eng", "es": "spa", "fr": "fra"}
     assert set(codes) == set(UI_LANGUAGES)
     assert set(MODEL_HASHES) == set(codes.values())
@@ -76,7 +76,7 @@ def test_ocr_models_cover_all_interface_languages():
 
 @pytest.mark.parametrize("language", ("deu", "../spa", "fra+eng+deu", "fra+fra", "", None, ["fra"]))
 def test_unsupported_language_rejected_before_model_access(tmp_path, monkeypatch, language):
-    import ape_pdf_studio.core.ocr as module
+    import ape_pdf_studio.core.documents.ocr as module
     monkeypatch.setattr(module, "urlopen", lambda *a, **kw: pytest.fail("Unexpected download"))
     with pytest.raises(PDFOperationError, match="lingua OCR"):
         prepare_tessdata(language, tmp_path, download=True)
@@ -195,7 +195,7 @@ def test_rotated_cropped_userunit_text_bounds_match_scan(scan_pdf, tessdata, tmp
 
 
 def test_invalid_options_encryption_and_failure_keep_output(scan_pdf, tessdata, tmp_path, monkeypatch):
-    import ape_pdf_studio.core.ocr as module
+    import ape_pdf_studio.core.documents.ocr as module
     output = tmp_path / "output.pdf"
     output.write_bytes(b"existing output")
     for options in ({"language": "deu"}, {"dpi": 600}, {"pages": []}, {"pages": [0, 0]}, {"pages": [3]}):
@@ -226,7 +226,7 @@ def test_invalid_options_encryption_and_failure_keep_output(scan_pdf, tessdata, 
 @pytest.mark.parametrize("language", ("ita", "eng", "spa", "fra", "ita+eng", "spa+eng", "fra+eng"))
 def test_model_download_is_verified_cached_and_reusable_offline(tmp_path, monkeypatch, language):
     import hashlib
-    import ape_pdf_studio.core.ocr as module
+    import ape_pdf_studio.core.documents.ocr as module
     data = {code: (code + " model").encode() for code in language.split("+")}
     for code, content in data.items():
         monkeypatch.setitem(module.MODEL_HASHES, code, hashlib.sha256(content).hexdigest())
@@ -249,7 +249,7 @@ def test_model_download_is_verified_cached_and_reusable_offline(tmp_path, monkey
 
 
 def test_models_missing_offline_or_corrupted_download(tmp_path, monkeypatch):
-    import ape_pdf_studio.core.ocr as module
+    import ape_pdf_studio.core.documents.ocr as module
     monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
     monkeypatch.setattr(module, "urlopen", lambda *_args, **_kwargs: io.BytesIO(b"bad download"))
     # Test against a fake language entry to avoid finding system installations.

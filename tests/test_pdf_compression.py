@@ -11,9 +11,9 @@ from PySide6.QtWidgets import QFileDialog
 
 from test_gui import app, window, text_pdf, wait_for
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.pdf_compression import compression_profile
-from ape_pdf_studio.core.pdf_runtime import open_static_pdf
-from ape_pdf_studio.ui.compression import CompressionDialog, CompressedPdfExportJob
+from ape_pdf_studio.core.documents.pdf_compression import compression_profile
+from ape_pdf_studio.core.security.pdf_runtime import open_static_pdf
+from ape_pdf_studio.ui.dialogs.compression import CompressionDialog, CompressedPdfExportJob
 
 
 @pytest.fixture
@@ -233,7 +233,7 @@ def test_sandbox_start_failure_preserves_destination(app, text_pdf, tmp_path, mo
     job.finished.connect(lambda: finished.append(True))
     def fail(*args, **kwargs):
         raise PDFOperationError('Sandbox unavailable')
-    monkeypatch.setattr('ape_pdf_studio.ui.compression.wrap_command', fail)
+    monkeypatch.setattr('ape_pdf_studio.ui.dialogs.compression.wrap_command', fail)
     job.start()
     assert errors == ['Sandbox unavailable'] and finished == [True]
     assert output.read_bytes() == b'Destination canary' and not folder.exists()
@@ -241,7 +241,7 @@ def test_sandbox_start_failure_preserves_destination(app, text_pdf, tmp_path, mo
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows security zone ADS')
 def test_export_preserves_security_zone_without_private_urls(app, text_pdf, tmp_path):
-    from ape_pdf_studio.core.provenance import read_zone
+    from ape_pdf_studio.core.security.provenance import read_zone
     Path(str(text_pdf) + ':Zone.Identifier').write_text('[ZoneTransfer]\nZoneId=3\nHostUrl=https://private.invalid/document\n')
     output = tmp_path / 'internet-copy.pdf'
     completed_job(app, text_pdf, output, 40)
@@ -251,9 +251,9 @@ def test_export_preserves_security_zone_without_private_urls(app, text_pdf, tmp_
 
 def test_worker_rejects_destination_outside_workspace(app, text_pdf, tmp_path):
     import subprocess
-    from ape_pdf_studio.core.private_work import PrivateDirectory
-    from ape_pdf_studio.core.security import copy_checked
-    from ape_pdf_studio.core.sandbox import sandbox_command
+    from ape_pdf_studio.core.security.private_work import PrivateDirectory
+    from ape_pdf_studio.core.security.policy import copy_checked
+    from ape_pdf_studio.core.security.sandbox import sandbox_command
     outside = tmp_path / 'outside.pdf'
     outside.write_bytes(b'Outside canary')
     with PrivateDirectory() as work:

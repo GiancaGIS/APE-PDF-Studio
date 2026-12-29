@@ -8,18 +8,18 @@ from pathlib import Path
 from ..core.user_paths import user_path
 import sys
 import tempfile
-from ..core.private_work import PrivateDirectory
+from ..core.security.private_work import PrivateDirectory
 
 from PySide6.QtCore import QObject, QIODevice, QProcess, QSaveFile, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QImageWriter, QPainter
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 
-from ..core.docx_export import atomic_copy
+from ..core.documents.docx_export import atomic_copy
 from ..core.editor import PDFOperationError
-from ..core.security import copy_checked
-from ..core.worker_process import worker_command
+from ..core.security.policy import copy_checked
+from ..core.workers.worker_process import worker_command
 from .worker_guard import WorkerGuard
-from ..core.sandbox import wrap_command
+from ..core.security.sandbox import wrap_command
 
 
 def export_page_image(pdf: QPdfDocument, page: int, destination: Path, dpi: int = 150) -> None:
@@ -70,7 +70,7 @@ class DocxExportJob(QObject):
     def __init__(self, source: Path, destination: Path, parent=None, *, zone=None):
         super().__init__(parent)
         self.destination = user_path(destination)
-        from ..core.provenance import read_zone
+        from ..core.security.provenance import read_zone
         self._zone=zone if zone is not None else read_zone(Path(source))
         self._work = PrivateDirectory(prefix="apex_word_job_")
         self.snapshot = Path(self._work.name) / "snapshot.pdf"

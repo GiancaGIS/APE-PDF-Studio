@@ -7,8 +7,9 @@ from PySide6.QtWidgets import QLabel, QMessageBox
 
 from test_gui import app, text_pdf
 from test_localization import preferences
+from ape_pdf_studio import __author__, __version__
 from ape_pdf_studio.ui.main_window import MainWindow
-from ape_pdf_studio.ui.ocr import default_ocr_cache
+from ape_pdf_studio.ui.dialogs.ocr import default_ocr_cache
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +40,7 @@ def test_product_rename_with_legacy_preferences(app, preferences, text_pdf, monk
         window.about()
         assert messages and all("APEX" not in message for message in messages[0])
         assert "APE PDF Studio" in messages[0][0]
-        assert "GiancaGIS" in messages[0][1]
+        assert __author__ in messages[0][1]
         window.open_pdf(text_pdf)
         assert window.current is not None
         assert window.windowTitle().endswith(" — APE PDF Studio")
@@ -66,7 +67,7 @@ def test_rename_reuses_previously_downloaded_ocr_models(tmp_path, monkeypatch, r
     legacy = tmp_path / relative
     legacy.mkdir(parents=True)
     data = b"existing language data"
-    monkeypatch.setattr("ape_pdf_studio.ui.ocr.MODEL_HASHES", {"ita": hashlib.sha256(data).hexdigest()})
+    monkeypatch.setattr("ape_pdf_studio.ui.dialogs.ocr.MODEL_HASHES", {"ita": hashlib.sha256(data).hexdigest()})
     (legacy / "ita.traineddata").write_bytes(data)
     monkeypatch.setattr(QStandardPaths, "writableLocation", lambda location: str(
         current_base if location == QStandardPaths.StandardLocation.AppLocalDataLocation else tmp_path))
@@ -83,7 +84,7 @@ def test_ocr_migration_completes_partial_cache_and_skips_corrupt_models(tmp_path
     current = current_base / "ocr/tessdata"
     current.mkdir(parents=True)
     data = {"ita": b"Italian model", "eng": b"English model"}
-    monkeypatch.setattr("ape_pdf_studio.ui.ocr.MODEL_HASHES", {
+    monkeypatch.setattr("ape_pdf_studio.ui.dialogs.ocr.MODEL_HASHES", {
         code: hashlib.sha256(model).hexdigest() for code, model in data.items()})
     monkeypatch.setattr(QStandardPaths, "writableLocation", lambda location: str(
         current_base if location == QStandardPaths.StandardLocation.AppLocalDataLocation else tmp_path))
@@ -106,14 +107,14 @@ def test_ocr_migration_failure_retains_old_models(tmp_path, monkeypatch):
     legacy.mkdir(parents=True)
     data = b"Italian model"
     (legacy / "ita.traineddata").write_bytes(data)
-    monkeypatch.setattr("ape_pdf_studio.ui.ocr.MODEL_HASHES", {"ita": hashlib.sha256(data).hexdigest()})
+    monkeypatch.setattr("ape_pdf_studio.ui.dialogs.ocr.MODEL_HASHES", {"ita": hashlib.sha256(data).hexdigest()})
     monkeypatch.setattr(QStandardPaths, "writableLocation", lambda location: str(
         current_base if location == QStandardPaths.StandardLocation.AppLocalDataLocation else tmp_path))
 
     def cannot_copy(*args):
         raise PermissionError("read-only destination")
 
-    monkeypatch.setattr("ape_pdf_studio.ui.ocr.atomic_copy", cannot_copy)
+    monkeypatch.setattr("ape_pdf_studio.ui.dialogs.ocr.atomic_copy", cannot_copy)
     assert default_ocr_cache() == current_base / "ocr/tessdata"
     assert (legacy / "ita.traineddata").read_bytes() == data
 
@@ -124,16 +125,18 @@ def test_application_author_sets_qt_data_folder(app, monkeypatch):
     previous_name, previous_organization = app.applicationName(), app.organizationName()
     monkeypatch.setattr(entrypoint, "QApplication", lambda args: app)
     monkeypatch.setattr(entrypoint, "MainWindow", lambda: type("Window", (), {
-        "show": lambda self: None, "schedule_update_check": lambda self: None})())
+        "show": lambda self: None, "recover_documents": lambda self: None,
+        "schedule_update_check": lambda self: None})())
     monkeypatch.setattr(entrypoint, "apply_theme", lambda app: None)
     monkeypatch.setattr(app, "exec", lambda: 0)
     monkeypatch.setattr(entrypoint.sys, "argv", ["ape-pdf-studio"])
     try:
         assert entrypoint.main() == 0
-        assert app.organizationName() == "GiancaGIS"
+        assert app.organizationName() == __author__
+        assert app.applicationVersion() == __version__
         assert app.applicationName() == "APE PDF Studio"
         folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
-        assert folder.replace("\\", "/").endswith("/GiancaGIS/APE PDF Studio")
+        assert folder.replace("\\", "/").endswith(f"/{__author__}/APE PDF Studio")
     finally:
         app.setApplicationName(previous_name)
         app.setOrganizationName(previous_organization)
@@ -141,7 +144,11 @@ def test_application_author_sets_qt_data_folder(app, monkeypatch):
 
 def test_renamed_cli_and_module_launchers_are_installed():
     from importlib.metadata import distribution
-    from ape_pdf_studio import __version__
+    import tomllib
+    from pathlib import Path
+    project = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert __version__ == project["version"]
+    assert __author__ == project["authors"][0]["name"]
     assert __version__ == distribution("ape-pdf-studio").version
     entries = distribution("ape-pdf-studio").entry_points
     commands = {entry.name for entry in entries}
@@ -163,6 +170,9 @@ def test_association_launch_opens_pdf_argument(app, text_pdf, tmp_path, monkeypa
         def show(self):
             pass
 
+        def recover_documents(self):
+            opened.append("recovery")
+
         def schedule_update_check(self):
             opened.append("startup-update-check")
 
@@ -177,7 +187,7 @@ def test_association_launch_opens_pdf_argument(app, text_pdf, tmp_path, monkeypa
     monkeypatch.setattr(entrypoint.sys, "argv", ["APEPDFStudio.exe", str(document)])
     try:
         assert entrypoint.main() == 0
-        assert opened == ["startup-update-check", document]
+        assert opened == ["recovery", "startup-update-check", document]
     finally:
         app.setApplicationName(previous_name)
         app.setOrganizationName(previous_organization)

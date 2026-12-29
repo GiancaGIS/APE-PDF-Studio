@@ -21,6 +21,7 @@ def sealed(tmp_path):
     package.mkdir(parents=True)
     (package/'__init__.cp314-win_amd64.pyd').write_bytes(b'package')
     (package/'app.cp314-win_amd64.pyd').write_bytes(b'native code')
+    (package/'project.json').write_bytes(b'{"version":"1.1.8","author":"Test Publisher"}')
     (package/'locales').mkdir()
     (package/'locales/en.json').write_bytes(b'{"example":"English"}')
     bundle = tmp_path/'bundle'
@@ -47,7 +48,7 @@ def test_application_is_sealed_but_third_party_libraries_remain_replaceable(seal
     integrity.verify_bundle(bundle,digest)
 
 
-@pytest.mark.parametrize('name', ['app.cp314-win_amd64.pyd','locales/en.json'])
+@pytest.mark.parametrize('name', ['app.cp314-win_amd64.pyd','locales/en.json','project.json'])
 @pytest.mark.parametrize('action', ['changed','missing'])
 def test_modified_or_missing_application_files_are_rejected(sealed,name,action):
     bundle,digest = sealed
@@ -102,7 +103,7 @@ def test_hardlinked_application_file_is_rejected(sealed,tmp_path):
 
 
 def test_missing_integrity_guard_prevents_frozen_broker_startup(monkeypatch,tmp_path):
-    from ape_pdf_studio.core import sandbox
+    from ape_pdf_studio.core.security import sandbox
     from ape_pdf_studio.core.errors import PDFSecurityError
     monkeypatch.setattr(sys,'frozen',True,raising=False)
     monkeypatch.delattr(sys,'_ape_verify_native',raising=False)
@@ -111,7 +112,7 @@ def test_missing_integrity_guard_prevents_frozen_broker_startup(monkeypatch,tmp_
 
 
 def test_changed_native_guard_never_launches_unisolated_fallback(monkeypatch,tmp_path):
-    from ape_pdf_studio.core import sandbox
+    from ape_pdf_studio.core.security import sandbox
     from ape_pdf_studio.core.errors import PDFSecurityError
     monkeypatch.setattr(sys,'frozen',True,raising=False)
     def fail():

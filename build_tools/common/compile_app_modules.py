@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import sys
 import sysconfig
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,6 +25,21 @@ def modules(source):
     if not result or 'ape_pdf_studio.__init__' not in result:
         raise RuntimeError('Application sources are missing')
     return result
+
+
+def preserve_previous_layout(destination, records):
+    """Keep retired extensions outside the package after moving or renaming modules."""
+    inventory = destination / 'compiled-modules.json'
+    library = destination / 'lib'
+    if not inventory.is_file() or not library.is_dir():
+        return
+    previous = json.loads(inventory.read_bytes())['modules']
+    if set(previous).difference(records):
+        if library.resolve() != destination.resolve() / 'lib':
+            raise ValueError('Unexpected native library path')
+        backup = destination / ('previous-lib-' + uuid4().hex)
+        library.rename(backup)
+        print(f'Module layout changed. Previous native library preserved in {backup}', flush=True)
 
 
 def imports(paths):
@@ -39,6 +55,8 @@ def imports(paths):
 
 
 def compile_modules(destination, jobs=4):
+    from project_metadata import project_identity
+    identity = project_identity(ROOT)
     machine = platform.machine().lower()
     supported = {'win32': {'amd64', 'x86_64'}, 'linux': {'x86_64', 'aarch64'}, 'darwin': {'x86_64', 'arm64'}}
     if sys.maxsize <= 2**32 or machine not in supported.get(sys.platform, set()):
@@ -53,6 +71,7 @@ def compile_modules(destination, jobs=4):
     destination.mkdir(parents=True, exist_ok=True)
     source = ROOT / 'src/ape_pdf_studio'
     records = modules(source)
+    preserve_previous_layout(destination, records)
     library = destination / 'lib'
     windows = sys.platform == 'win32'
     compile_flags = (['/O2', '/guard:cf', f'/d1trimfile:{ROOT}'] if windows else
@@ -79,10 +98,11 @@ def compile_modules(destination, jobs=4):
         raise RuntimeError('Compiled module set differs from source inventory')
     for folder in ('assets', 'locales'):
         shutil.copytree(source/folder, library/'ape_pdf_studio'/folder, dirs_exist_ok=True)
+    (library/'ape_pdf_studio/project.json').write_text(json.dumps(identity), encoding='utf-8')
     inventory = dict(schema=1, python=sys.implementation.cache_tag, cython=Cython.__version__,
                      suffix=suffix, modules=sorted(records), hiddenimports=imports(records.values()),
                      sources={path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                              for path in records.values()})
+                              for path in [*records.values(), ROOT/'pyproject.toml']})
     (destination/'compiled-modules.json').write_text(json.dumps(inventory, indent=2), encoding='utf-8')
     print(f'Compiled {len(records)} application modules into {library}', flush=True)
     return library

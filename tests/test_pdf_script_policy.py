@@ -11,11 +11,11 @@ from PySide6.QtCore import QSize
 
 from test_gui import app, text_pdf, window
 from test_pdf_forms import form_pdf
-from ape_pdf_studio.core import security
+from ape_pdf_studio.core.security import policy as security
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFSecurityError
-from ape_pdf_studio.core.form_appearance import display_copy
-from ape_pdf_studio.core.pdf_runtime import disable_javascript, open_static_pdf
+from ape_pdf_studio.core.forms.form_appearance import display_copy
+from ape_pdf_studio.core.security.pdf_runtime import disable_javascript, open_static_pdf
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ def test_static_document_opener_closes_document_if_guard_fails(monkeypatch):
     monkeypatch.setattr(pymupdf, 'open', lambda *a, **kw: document)
     def fail(*args):
         raise RuntimeError('Synthetic native failure')
-    monkeypatch.setattr('ape_pdf_studio.core.pdf_runtime.disable_javascript', fail)
+    monkeypatch.setattr('ape_pdf_studio.core.security.pdf_runtime.disable_javascript', fail)
     with pytest.raises(RuntimeError, match='native failure'):
         open_static_pdf()
     assert document.is_closed

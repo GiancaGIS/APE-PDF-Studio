@@ -1,12 +1,16 @@
 """Build entry points, venv-only preparation and corresponding-source layout."""
 import importlib.util
+import hashlib
 import io
 import json
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
+from types import SimpleNamespace
 import zipfile
 
 import pytest
@@ -25,6 +29,72 @@ prepare = load('prepare_build_tested', 'scripts/prepare_build.py')
 build = load('build_entry_tested', 'scripts/build.py')
 privacy = load('release_privacy_tested', 'build_tools/common/release_privacy.py')
 opencv = load('build_opencv_tested', 'build_tools/common/build_opencv.py')
+
+
+def test_native_rebuild_keeps_retired_modules_out_of_package(tmp_path):
+    compiler = load('compile_layout_tested', 'build_tools/common/compile_app_modules.py')
+    source = tmp_path / 'src/ape_pdf_studio'
+    (source / 'ui/viewer').mkdir(parents=True)
+    for path in ('__init__.py', 'ui/__init__.py', 'ui/viewer/__init__.py', 'ui/viewer/pdf_view.py'):
+        (source / path).touch()
+    records = compiler.modules(source)
+    assert 'ape_pdf_studio.ui.viewer.pdf_view' in records
+    assert 'ape_pdf_studio.ui.viewer.__init__' in records
+    old = tmp_path / 'lib/ape_pdf_studio/ui/pdf_view.pyd'
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b'old')
+    manifest = tmp_path / 'compiled-modules.json'
+    manifest.write_text(json.dumps({'modules': ['ape_pdf_studio.ui.pdf_view']}))
+    compiler.preserve_previous_layout(tmp_path, records)
+    assert not old.exists()
+    assert next(tmp_path.glob('previous-lib-*/ape_pdf_studio/ui/pdf_view.pyd')).read_bytes() == b'old'
+    manifest.write_text(json.dumps({'modules': sorted(records)}))
+    (tmp_path / 'lib').mkdir()
+    compiler.preserve_previous_layout(tmp_path, records)
+    assert (tmp_path / 'lib').is_dir()
+
+
+def test_source_and_native_identity_follow_pyproject_only(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    from project_metadata import compiled_identity, project_identity
+
+    source = tmp_path / 'src/ape_pdf_studio/__init__.py'
+    source.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / 'src/ape_pdf_studio/__init__.py', source)
+    project = tmp_path / 'pyproject.toml'
+    project.write_text('[project]\nversion="8.7.6"\nauthors=[{name="Équipe Test"}]\n', encoding='utf-8')
+    expected = {'version': '8.7.6', 'author': 'Équipe Test'}
+    assert project_identity(tmp_path) == expected
+    app = runpy.run_path(str(source))
+    assert (app['__version__'], app['__author__']) == ('8.7.6', 'Équipe Test')
+    data = source.with_name('project.json')
+    data.write_text(json.dumps(expected), encoding='utf-8')
+    assert compiled_identity(tmp_path, tmp_path/'src') == (str(data), 'ape_pdf_studio')
+    project.write_text('[project]\nversion="8.7.7"\nauthors=[{name="Other Publisher"}]\n', encoding='utf-8')
+    with pytest.raises(RuntimeError, match='differs'):
+        compiled_identity(tmp_path, tmp_path/'src')
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    frozen = runpy.run_path(str(source))
+    assert (frozen['__version__'], frozen['__author__']) == ('8.7.6', 'Équipe Test')
+
+
+def test_linux_deb_uses_project_metadata(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    unix = load('build_unix_metadata', 'build_tools/common/build_unix.py')
+    monkeypatch.setattr(unix.os, 'confstr', lambda _: 'glibc 2.40', raising=False)
+
+    def fake_dpkg(*args):
+        if '--raw-extract' in args:
+            shutil.copytree(tmp_path / 'deb', args[-1], dirs_exist_ok=True)
+
+    monkeypatch.setattr(unix, 'run', fake_dpkg)
+    monkeypatch.setattr(unix, 'check_paths', lambda *args: None)
+    bundle = tmp_path/'bundle'
+    bundle.mkdir()
+    unix.linux_package(bundle, tmp_path, tmp_path, {'version': '8.7.6', 'author': 'Équipe Test'}, 'x86_64')
+    fields = (tmp_path/'deb/DEBIAN/control').read_text(encoding='utf-8').splitlines()
+    assert 'Version: 8.7.6' in fields and 'Maintainer: Équipe Test' in fields
+    assert (tmp_path/'APEPDFStudio-8.7.6-linux-x86_64.tar.gz').exists()
 
 
 @pytest.mark.parametrize('line', ['Intel IPP: 2026.0.0', 'Intel IPP IW: sources', 'FFMPEG: YES'])
@@ -65,13 +135,32 @@ def test_opencv_source_extracts_directly_into_short_build_path(tmp_path):
     assert (checkout / 'setup.py').read_bytes() == data
 
 
+def test_python_minimum_and_release_pin():
+    project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']
+    assert project['requires-python'] == '>=3.14'
+    assert tuple(map(int, prepare.required_python(ROOT).split('.')[:2])) >= (3, 14)
+
+
+def test_native_builds_reject_python_313(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    unix = load('build_unix_interpreter', 'build_tools/common/build_unix.py')
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, 'version_info', (3, 13, 9))
+        with pytest.raises(SystemExit, match=r'Python 3\.14'):
+            runpy.run_path(str(ROOT / 'build_tools/windows/windows_build_info.py'))
+        for target, platform in [('linux', 'linux'), ('macos', 'darwin')]:
+            patch.setattr(sys, 'platform', platform)
+            with pytest.raises(RuntimeError, match=r'Python 3\.14'):
+                unix.build(SimpleNamespace(target=target))
+
+
 def test_environment_inspection_is_read_only_and_checks_native_version(monkeypatch):
     monkeypatch.setattr(prepare.subprocess, 'run', lambda *a, **k: pytest.fail('Inspection must not run installers'))
     import pymupdf
     monkeypatch.setattr(pymupdf, 'mupdf_version', '1.28.0')
     report = prepare.inspect_environment()
-    assert 'Native MuPDF: expected corrected version 1.28.5' in report['issues']
-    assert report['required_python'] == '3.14.5'
+    assert 'Native MuPDF: expected corrected version 1.28.7' in report['issues']
+    assert report['required_python'] == '3.14.11'
 
 
 @pytest.fixture
@@ -83,15 +172,15 @@ def bootstrap(tmp_path, monkeypatch):
     python.touch()
     commands = []
     monkeypatch.setattr(prepare, 'run', lambda command, root: commands.append(list(map(str, command))))
-    monkeypatch.setattr(prepare, 'required_python', lambda root: '3.14.5')
+    monkeypatch.setattr(prepare, 'required_python', lambda root: '3.14.11')
     return tmp_path, commands
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows build bootstrap')
 @pytest.mark.parametrize('identity', [
-    dict(prefix='global', base='global', version='3.14.5', bits=64),
+    dict(prefix='global', base='global', version='3.14.11', bits=64),
     dict(prefix='venv', base='global', version='3.14.4', bits=64),
-    dict(prefix='venv', base='global', version='3.14.5', bits=32),
+    dict(prefix='venv', base='global', version='3.14.11', bits=32),
 ])
 def test_invalid_interpreter_never_installs_packages(bootstrap, monkeypatch, identity):
     root, commands = bootstrap
@@ -105,7 +194,7 @@ def test_invalid_interpreter_never_installs_packages(bootstrap, monkeypatch, ide
 @pytest.mark.parametrize('check_only', [False, True])
 def test_suitable_environment_is_reused_without_reinstalling(bootstrap, monkeypatch, check_only):
     root, commands = bootstrap
-    replies = iter([dict(prefix='venv', base='global', version='3.14.5', bits=64),
+    replies = iter([dict(prefix='venv', base='global', version='3.14.11', bits=64),
                     dict(python='venv/python', issues=[])])
     monkeypatch.setattr(prepare, 'capture', lambda *a: next(replies))
     assert prepare.prepare(root, check_only=check_only)['issues'] == []
@@ -115,7 +204,7 @@ def test_suitable_environment_is_reused_without_reinstalling(bootstrap, monkeypa
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows build bootstrap')
 def test_check_only_never_repairs_or_downloads(bootstrap, monkeypatch):
     root, commands = bootstrap
-    replies = iter([dict(prefix='venv', base='global', version='3.14.5', bits=64), dict(issues=['missing package'])])
+    replies = iter([dict(prefix='venv', base='global', version='3.14.11', bits=64), dict(issues=['missing package'])])
     monkeypatch.setattr(prepare, 'capture', lambda *a: next(replies))
     with pytest.raises(RuntimeError, match='needs preparation'):
         prepare.prepare(root, check_only=True)
@@ -123,9 +212,21 @@ def test_check_only_never_repairs_or_downloads(bootstrap, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows build bootstrap')
+def test_only_project_metadata_changes_refresh_editable_install_offline(bootstrap, monkeypatch):
+    root, commands = bootstrap
+    replies = iter([dict(prefix='venv', base='global', version='3.14.11', bits=64),
+                    dict(issues=[prepare.STALE_METADATA]), dict(issues=[])])
+    monkeypatch.setattr(prepare, 'capture', lambda *a: next(replies))
+    prepare.prepare(root)
+    assert '--no-index' in commands[0] and '--no-deps' in commands[0]
+    assert commands[0][-2:] == ['-e', str(root)]
+    assert 'egg_info' in commands[1][-1] and commands[-1][-1] == 'check'
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows build bootstrap')
 def test_repair_uses_corrected_mupdf_before_pinned_install(bootstrap, monkeypatch):
     root, commands = bootstrap
-    replies = iter([dict(prefix='venv', base='global', version='3.14.5', bits=64),
+    replies = iter([dict(prefix='venv', base='global', version='3.14.11', bits=64),
                     dict(issues=['missing package']), dict(issues=[])])
     monkeypatch.setattr(prepare, 'capture', lambda *a: next(replies))
     prepare.prepare(root)
@@ -179,6 +280,25 @@ def test_help_works_from_another_directory(tmp_path, entry):
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
     assert b'windows-build.log' in result.stdout
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows sandbox launcher")
+def test_development_launcher_reuses_locked_current_host(tmp_path):
+    script = ROOT / "build_tools/windows/build_windows_sandbox.ps1"
+    sandbox = ROOT / "native/windows_sandbox"
+    host = tmp_path / "APEPDFSandbox.exe"
+    host.write_bytes(b"synthetic stand-in, never executed")
+    files = [script, sandbox / "host.cpp", sandbox / "sandbox.h", host]
+    stamp = ",".join(hashlib.sha256(path.read_bytes()).hexdigest().upper() for path in files)
+    (tmp_path / "host.sha256").write_text(stamp, encoding="ascii")
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+               "-Development", "-OutputDir", str(tmp_path)]
+    with host.open("rb") as active:
+        result = subprocess.run(command, capture_output=True, timeout=20)
+        assert result.returncode == 0, result.stderr
+        assert active.read() == host.read_bytes()
+    assert not (tmp_path / "host.obj").exists()
+    assert not (tmp_path / "APEPDFSandboxProbe.exe").exists()
 
 
 def test_corresponding_source_includes_build_procedures_and_entry_points():
@@ -301,6 +421,35 @@ def test_freeze_removes_install_origin_and_retains_mupdf_runtime_fields(tmp_path
     assert source.read_bytes() == original
 
 
+def test_install_origin_fingerprints_are_removed_and_rejected_at_release(tmp_path):
+    source = tmp_path / '_build.py'
+    source.write_text("mupdf_location = 'local'\n", encoding='utf-8')
+    record = tmp_path / 'fixture.dist-info' / 'RECORD'
+    record.parent.mkdir()
+    public = b'"pkg/file,one.py",sha256=ok,23\r\nfixture.dist-info/RECORD,,\r\n'
+    original = (public + b'"fixture.dist-info/direct_url.json",sha256=private,101\r\n'
+                b'__editable__.fixture.pth,sha256=private,40\r\n'
+                b'../../Scripts/fixture.exe,sha256=private,10000\r\n'
+                b'../../../bin/fixture,sha256=private,232\r\n')
+    record.write_bytes(original)
+    name = r'fixture.dist-info\RECORD'
+    _, files = privacy.public_tables(
+        [('pymupdf._build', str(source), 'PYMODULE')],
+        [(name, str(record), 'DATA')], tmp_path / 'public')
+    assert files[0][0] == name
+    assert Path(files[0][1]).read_bytes() == public
+    assert record.read_bytes() == original
+    assert privacy.public_record(public) == public
+    markers = privacy.local_paths()
+    with pytest.raises(RuntimeError, match='RECORD'):
+        privacy.check_paths([record.parent], markers)
+    archive = tmp_path / 'bundle.zip'
+    with zipfile.ZipFile(archive, 'w') as bundle:
+        bundle.writestr('fixture.dist-info/RECORD', original)
+    with pytest.raises(RuntimeError, match='RECORD'):
+        privacy.check_paths([archive], markers)
+
+
 @pytest.mark.parametrize('encoding', ['utf-8', 'utf-16le'])
 def test_build_path_gate_reads_binary_boundaries_and_escaped_paths(tmp_path, encoding):
     markers = privacy.local_paths(r'C:\Users\Fixture Builder')
@@ -341,6 +490,95 @@ def test_previously_built_mupdf_wheel_is_checked_before_reuse(tmp_path):
         archive.writestr('pymupdf/mupdfcpp64.dll', b'C:\\Users\\PreviousBuilder\\work\\mupdf.c\0')
     with pytest.raises(RuntimeError, match='mupdfcpp64.dll'):
         privacy.check_mupdf_wheel(wheel)
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-16le', 'utf-16be'])
+def test_release_identity_scan_checks_nested_templates(tmp_path, encoding):
+    markers = privacy.identity_patterns({'fixtureuser', 'PublicAlias'}, 'PublicAlias')
+    assert not privacy.has_local_path('PublicAlias fixtureuserSuffix'.encode(encoding), markers)
+    template = io.BytesIO()
+    with zipfile.ZipFile(template, 'w', compression=zipfile.ZIP_DEFLATED) as doc:
+        doc.writestr('docProps/core.xml', '<author>FixtureUser</author>'.encode(encoding))
+    with zipfile.ZipFile(tmp_path / 'outer.zip', 'w') as archive:
+        archive.writestr('example.docx', template.getvalue())
+    with pytest.raises(RuntimeError, match='private archive entry') as error:
+        privacy.check_paths([tmp_path], markers)
+    assert 'fixtureuser' not in str(error.value).lower()
+
+
+def test_package_rejects_personal_files_and_tokens(tmp_path):
+    file = tmp_path / 'private.pfx'
+    file.write_bytes(b'placeholder')
+    with pytest.raises(RuntimeError, match='private file type'):
+        privacy.check_paths([tmp_path], ())
+    assert privacy.has_local_path(b'ghp_' + b'z' * 36, ())
+
+
+def test_package_audit_rejects_unexpected_or_substituted_native_code(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    import package_audit as audit
+    (tmp_path / 'expected.dll').write_bytes(b'MZexpected')
+    expected = audit.native_files(tmp_path)
+    (tmp_path / 'extra.dat').write_bytes(b'\x7fELFprivate')
+    with pytest.raises(RuntimeError, match='unrecognized'):
+        audit.verify_inventory(audit.native_files(tmp_path), expected)
+    with pytest.raises(RuntimeError, match='differs'):
+        audit.verify_inventory({'expected.dll': 'changed'}, expected)
+
+
+def test_package_audit_rejects_unknown_python_dependency(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    import package_audit as audit
+    monkeypatch.setattr(audit, 'verify_modules', lambda *args: {})
+    monkeypatch.setattr(audit, 'installed_files', lambda: {})
+    monkeypatch.setattr(audit, 'toc', lambda *args: [('private', str(tmp_path / 'private.py'), 'PYMODULE')])
+    with pytest.raises(RuntimeError, match='Unverified Python module'):
+        audit.verify_bundle(tmp_path, tmp_path, tmp_path, ())
+
+
+def test_namespace_must_be_empty_and_have_a_verified_child(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    import package_audit as audit
+    reader = pytest.importorskip('PyInstaller.loader.pyimod01_archive')
+    parent = (reader.PYZ_ITEM_NSPKG, 12, 0)
+    child = (reader.PYZ_ITEM_MODULE, 12, 100)
+    audit.verify_namespaces({'pkg': parent, 'pkg.child': child}, {'pkg'})
+    for entries in ({'pkg': parent}, {'pkg': child, 'pkg.child': child},
+                    {'pkg': (reader.PYZ_ITEM_NSPKG, 0, 1), 'pkg.child': child}):
+        with pytest.raises(RuntimeError, match='namespace'):
+            audit.verify_namespaces(entries, {'pkg'})
+
+
+def test_source_assets_reject_changes_and_unlisted_files(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    import package_audit as audit
+    file = tmp_path / 'sources.zip'
+    name = 'sources/library.tar.gz'
+    expected = {name: hashlib.sha256(b'upstream').hexdigest()}
+    with zipfile.ZipFile(file, 'w') as archive:
+        archive.writestr(name, b'upstream')
+    audit.verify_sources(file, (), expected)
+    with pytest.raises(RuntimeError, match='Changed upstream'):
+        audit.verify_sources(file, (), {name: '0' * 64})
+    with zipfile.ZipFile(file, 'a') as archive:
+        archive.writestr('private.bin', b'unexpected')
+    with pytest.raises(RuntimeError, match='unexpected'):
+        audit.verify_sources(file, (), expected)
+
+
+def test_package_audit_rejects_modified_portable_archive(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'build_tools/common'))
+    import package_audit as audit
+    bundle = tmp_path / 'app'
+    bundle.mkdir()
+    (bundle / 'library.so').write_bytes(b'original')
+    archive = tmp_path / 'app.tar.gz'
+    with tarfile.open(archive, 'w:gz') as package:
+        package.add(bundle, arcname='APEPDFStudio', filter=privacy.public_tar_owner)
+    audit.verify_portable(archive, bundle)
+    (bundle / 'library.so').write_bytes(b'changed')
+    with pytest.raises(RuntimeError, match='differs'):
+        audit.verify_portable(archive, bundle)
 
 
 def test_portable_archive_omits_builder_account_metadata():

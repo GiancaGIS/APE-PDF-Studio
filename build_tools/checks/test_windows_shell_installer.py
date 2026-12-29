@@ -1,11 +1,13 @@
-"""Run the actual Inno Pascal backup logic against an in-memory registry.
+"""Run the Inno Pascal upgrade logic with temporary files and an in-memory registry.
 
 The test setup exits from InitializeSetup: no installation or registry writes.
 """
 from pathlib import Path
 import argparse
 import re
+import stat
 import subprocess
+import tempfile
 
 
 FAKES = r'''
@@ -201,6 +203,7 @@ begin
     VerifySlots('{PREVIOUS}', True);
 
     Store.Clear; Seed('{PREVIOUS}'); CurStepChanged(ssInstall); InstallSlots;
+    AppDirectory := '{#UpgradeDir}';
     CurStepChanged(ssPostInstall); DeinitializeSetup;
     // Successful setup must retain APE until uninstall.
     AssertTrue(FakeRegQueryStringValue(ShellRoot, SlotKey(0), '', Value) and
@@ -251,7 +254,24 @@ def main():
     fake_globals, fake_functions = FAKES.split("function Entry", 1)
     definitions = '\n'.join(line for line in (root / "build_tools/windows/APEPDFStudio.iss").read_text(encoding="utf-8").splitlines()
                             if line.startswith(("#define ThumbnailGuid", "#define PreviewGuid")))
+    with tempfile.TemporaryDirectory(prefix="upgrade ", dir=work) as directory:
+        check_upgrade(work, Path(directory), result_file, arguments.inno_compiler,
+                      definitions, globals_ + fake_globals + "function Entry" + fake_functions +
+                      "function ShellRoot" + functions + SCENARIOS)
+
+
+def check_upgrade(work, directory, result_file, compiler, definitions, code):
+    package = directory / "_internal/ape_pdf_studio"
+    retired = ("core/artifacts", "core/security", "ui/pdf_view", "ui/printing")
+    retained = ("core/editor", "core/security/artifacts", "ui/main_window",
+                "ui/viewer/pdf_view", "ui/printing/job", "ui/unrecognized")
+    for name in retired + retained:
+        path = package / (name + ".cp314-win_amd64.pyd")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+        path.chmod(stat.S_IREAD)
     script = definitions + f'''\n#define ResultFile "{result_file.as_posix()}"
+#define UpgradeDir "{directory}"
 [Setup]
 AppName=APE shell installer logic test
 AppId=APE.Shell.LogicTest
@@ -263,16 +283,21 @@ CreateAppDir=no
 OutputDir={work.as_posix()}
 OutputBaseFilename=logic-test
 [Code]
-''' + globals_ + fake_globals + "function Entry" + fake_functions + "function ShellRoot" + functions + SCENARIOS
+''' + code
     path = work / "logic-test.iss"
     path.write_text(script, encoding="utf-8-sig")
-    compiler = arguments.inno_compiler
     subprocess.run([str(compiler), "/Q", str(path)], check=True)
     subprocess.run([str(work / "logic-test.exe"), "/VERYSILENT", "/SP-", "/NORESTART", "/SUPPRESSMSGBOXES"], timeout=20)
     result = result_file.read_text(encoding="utf-8-sig")
     if result != "PASS":
         raise RuntimeError(result)
-    print("Inno Pascal: scope, upgrade, rollback, uninstall, providers and CLI PATH ownership/preservation passed.")
+    for name in retired:
+        if (package / (name + ".cp314-win_amd64.pyd")).exists():
+            raise RuntimeError("Retired module survived upgrade: " + name)
+    for name in retained:
+        if (package / (name + ".cp314-win_amd64.pyd")).read_bytes() != b"fixture":
+            raise RuntimeError("Unexpected change to retained module: " + name)
+    print("Inno Pascal: scope, module upgrade, rollback, uninstall, providers and CLI PATH passed.")
 
 
 if __name__ == "__main__":

@@ -11,8 +11,8 @@ WORK=ROOT/'.dev-deps/patched-mupdf'
 SOURCES={
     'pymupdf-1.28.2.tar.gz':('https://pypi.org/pypi/pymupdf/1.28.2/json',
         '5e0be7908a715aa20333caddd73f1d6f01e4cd0c26e869fa2dd0b7f344da2249'),
-    'mupdf-1.28.5-source.tar.gz':('https://mupdf.com/downloads/archive/mupdf-1.28.5-source.tar.gz',
-        '98a5c10cda20c3992cdf76ff6b2a1149c32bd79cc796d3f703230b1185b7e934'),
+    'mupdf-1.28.7-source.tar.gz':('https://mupdf.com/downloads/archive/mupdf-1.28.7-source.tar.gz',
+        '4052527c5064dc15033f8c2d842665afd409be520c9f52945ef703e5dec9d3ea'),
 }
 
 
@@ -52,7 +52,7 @@ def main():
         if not extracted.is_dir():
             with tarfile.open(archive) as source:source.extractall(build_root,filter='data')
     source=build_root/'pymupdf-1.28.2'
-    patches={source/'setup.py':('        version_p,','        version_p+\'.post1285\','),
+    patches={source/'setup.py':('        version_p,','        version_p+\'.post1287\','),
              source/'src/extra.i':('PyString_FromString(text)','PyUnicode_FromString(text)')}
     for path,(old,new) in patches.items():
         content=path.read_text(encoding='utf-8')

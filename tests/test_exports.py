@@ -6,7 +6,7 @@ import pytest
 from docx import Document
 import pymupdf
 
-from ape_pdf_studio.core.docx_export import atomic_copy, convert_pdf_to_docx
+from ape_pdf_studio.core.documents.docx_export import atomic_copy, convert_pdf_to_docx
 from ape_pdf_studio.core.editor import PDFOperationError
 
 
@@ -89,7 +89,7 @@ def test_word_export_rejects_pdf_destination_and_encrypted_input(mixed_pdf, tmp_
 
 
 def test_atomic_export_cleans_temporary_on_failed_commit(tmp_path, monkeypatch):
-    import ape_pdf_studio.core.docx_export as module
+    import ape_pdf_studio.core.documents.docx_export as module
 
     source = tmp_path / "completed.docx"
     source.write_bytes(b"new")

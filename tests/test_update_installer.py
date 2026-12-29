@@ -9,12 +9,12 @@ from PySide6.QtWidgets import QMessageBox
 from test_gui import app, text_pdf, wait_for
 from test_startup_updates import begin, window
 from test_updates import installer_asset
-from test_updates_gui import Network
-from ape_pdf_studio.core.private_work import PrivateDirectory
+from test_updates_gui import NEXT_VERSION, Network
+from ape_pdf_studio.core.security.private_work import PrivateDirectory
 from ape_pdf_studio.core.updates import AUTO_INSTALL_KEY, parse_release
-from ape_pdf_studio.ui import update_installer
-from ape_pdf_studio.ui.settings_dialog import SettingsDialog
-from ape_pdf_studio.ui.updates_dialog import UpdatesDialog
+from ape_pdf_studio.ui.updates import update_installer
+from ape_pdf_studio.ui.dialogs.settings_dialog import SettingsDialog
+from ape_pdf_studio.ui.updates.updates_dialog import UpdatesDialog
 
 
 PAYLOAD = b"Synthetic setup bytes"
@@ -22,8 +22,8 @@ SIGNER = b"A" * 64
 
 
 def update_body():
-    asset = installer_asset(size=len(PAYLOAD), digest="sha256:" + hashlib.sha256(PAYLOAD).hexdigest())
-    return json.dumps({"tag_name": "v1.10.0", "draft": False, "prerelease": False, "assets": [asset]}).encode()
+    asset = installer_asset(NEXT_VERSION, size=len(PAYLOAD), digest="sha256:" + hashlib.sha256(PAYLOAD).hexdigest())
+    return json.dumps({"tag_name": "v" + NEXT_VERSION, "draft": False, "prerelease": False, "assets": [asset]}).encode()
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_download_requires_matching_signer(job, monkeypatch, installer_mocks):
     job.failed.connect(errors.append)
     verified(job, monkeypatch)
     job.network.replies[-1].deliver(PAYLOAD)
-    assert job.verifier.processEnvironment().value("APE_UPDATE_VERIFY_VERSION") == "1.10.0"
+    assert job.verifier.processEnvironment().value("APE_UPDATE_VERIFY_VERSION") == NEXT_VERSION
     verified(job, monkeypatch, b"B" * 64)
     assert errors and not job.prepared and not job.launch() and not installer_mocks
 

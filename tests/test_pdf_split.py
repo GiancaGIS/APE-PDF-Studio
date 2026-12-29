@@ -7,9 +7,9 @@ from PySide6.QtWidgets import QDialog
 
 from ape_pdf_studio.core.broker_editor import BrokerEditor
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.pdf_split import split_groups
-from ape_pdf_studio.core.provenance import read_zone, propagate_zone
-from ape_pdf_studio.ui.split_dialog import SplitDialog
+from ape_pdf_studio.core.documents.pdf_split import split_groups
+from ape_pdf_studio.core.security.provenance import read_zone, propagate_zone
+from ape_pdf_studio.ui.dialogs.split_dialog import SplitDialog
 from test_editor import pdf
 from test_gui import app, text_pdf, window, wait_for
 from test_pdf_forms import form_pdf
@@ -166,14 +166,15 @@ def test_dialog_preview_validation_and_real_export(window, tmp_path):
 
 def test_main_window_action_and_completion(window, tmp_path, monkeypatch):
     assert window.a_split.isEnabled()
-    assert window.a_split in window.pages_button.menu().actions()
+    tile = window.pages_button.menu().tiles[window.a_split]
+    assert tile.isEnabled()
     def execute(dialog):
         dialog.directory.setText(str(tmp_path))
         dialog.start_button.click()
         wait_for(lambda: dialog._job is None, timeout=20000)
         return dialog.result()
     monkeypatch.setattr(SplitDialog, "exec", execute)
-    window.a_split.trigger()
+    tile.click()
     assert window.toast.isVisible()
     assert window.toast.title.text() == "PDF diviso"
     assert len(list((tmp_path / "PDF_split").glob("*.pdf"))) == 3

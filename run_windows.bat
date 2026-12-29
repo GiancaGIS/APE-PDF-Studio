@@ -13,7 +13,14 @@ if not exist ".venv-build\Scripts\python.exe" (
     if errorlevel 1 goto :error
 )
 
-".venv-build\Scripts\python.exe" -c "import PySide6, pypdf, pdf2docx, docx, cryptography, ape_pdf_studio, pymupdf; from packaging.version import Version; from ape_pdf_studio.core.security import configure_parser; configure_parser(); assert Version(pypdf.__version__) >= Version('6.21.4'); assert Version(pymupdf.mupdf_version) >= Version('1.28.5')" >nul 2>&1
+".venv-build\Scripts\python.exe" -c "import sys; sys.exit(sys.version_info < (3, 14))"
+if errorlevel 1 (
+    echo Ricrea .venv-build con la versione di Python 3.14 x64 indicata in requirements-release.txt.
+    pause
+    exit /b 1
+)
+
+".venv-build\Scripts\python.exe" -c "import PySide6, pypdf, pdf2docx, docx, cryptography, ape_pdf_studio, pymupdf; from packaging.version import Version; from ape_pdf_studio.core.security.policy import configure_parser; configure_parser(); assert Version(PySide6.__version__) >= Version('6.12.1'); assert Version(pypdf.__version__) >= Version('7.4.2'); assert Version(pymupdf.mupdf_version) >= Version('1.28.7')" >nul 2>&1
 if errorlevel 1 (
     echo [APE PDF Studio] Installo dipendenze...
     powershell -NoProfile -ExecutionPolicy Bypass -File build_tools\windows\build_patched_mupdf.ps1 -PythonExe .venv-build\Scripts\python.exe
@@ -22,15 +29,22 @@ if errorlevel 1 (
     if errorlevel 1 goto :error
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File build_tools\windows\build_windows_sandbox.ps1
-if errorlevel 1 goto :error
-if not exist ".dev-deps\sandbox-python\python.exe" (
+set "APE_DEV_SANDBOX=1"
+powershell -NoProfile -ExecutionPolicy Bypass -File build_tools\windows\build_windows_sandbox.ps1 -Development
+if errorlevel 1 goto :sandbox_error
+if not exist ".dev-deps\sandbox-python-3.14.11\python.exe" (
     ".venv-build\Scripts\python.exe" build_tools\windows\prepare_sandbox_runtime.py
-    if errorlevel 1 goto :error
+    if errorlevel 1 goto :sandbox_error
 )
 ".venv-build\Scripts\python.exe" -m ape_pdf_studio %*
 if errorlevel 1 goto :error
 exit /b 0
+
+:sandbox_error
+echo.
+echo Preparazione della sandbox Windows non riuscita. Controlla il messaggio precedente.
+pause
+exit /b 1
 
 :error
 echo.

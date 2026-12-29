@@ -11,7 +11,7 @@ from .ui.theme import apply_theme
 from .ui.icons import application_icon
 from .ui.single_instance import SingleInstance, InstanceError, pdf_arguments
 from .core.localization import tr
-from . import __version__
+from . import __author__, __version__
 
 
 def main() -> int:
@@ -28,7 +28,7 @@ def main() -> int:
             logging.debug("Windows application identity unavailable", exc_info=True)
     app = QApplication(sys.argv)
     app.setApplicationName("APE PDF Studio")
-    app.setOrganizationName("GiancaGIS")
+    app.setOrganizationName(__author__)
     app.setApplicationVersion(__version__)
     instance = None
     try:
@@ -36,13 +36,14 @@ def main() -> int:
         instance = SingleInstance(app)
         if not instance.start(paths):
             return 0
-        from .core.private_work import cleanup_stale
+        from .core.security.private_work import cleanup_stale
         cleanup_stale()
         app.setWindowIcon(application_icon())
         apply_theme(app)
         window = MainWindow()
         instance.attach(window)
         window.show()
+        window.recover_documents()
         window.schedule_update_check()
         instance.open_initial(paths)
         return app.exec()

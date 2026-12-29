@@ -2,7 +2,7 @@
 import sys,shutil,subprocess,socket
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
-from ape_pdf_studio.core.private_work import PrivateDirectory
+from ape_pdf_studio.core.security.private_work import PrivateDirectory
 root=Path(__file__).resolve().parents[2]
 public=root/'.dev-deps/sandbox-probe-runtime';public.mkdir(parents=True,exist_ok=True)
 probe=public/'APEPDFSandboxProbe.exe'

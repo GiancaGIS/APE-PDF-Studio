@@ -7,7 +7,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, FloatObject, NameObject, NumberObject
 
 from ape_pdf_studio.core.editor import PDFEditor, PDFOperationError
-from ape_pdf_studio.core.page_coordinates import displayed_size
+from ape_pdf_studio.core.documents.page_coordinates import displayed_size
 
 
 @pytest.fixture
@@ -44,13 +44,27 @@ def test_notes_position_colour_appearance_update_delete_and_history(content_pdf,
     assert note["rect"] == pytest.approx((100, 150, 124, 174))
     obj = PdfReader(editor.path).pages[0]["/Annots"][0].get_object()
     assert obj["/Subtype"] == "/Text" and obj["/Name"] == "/Comment"
+    assert obj["/F"] == 4
     assert obj["/C"] == [1, .84, .2] and b" rg " in obj["/AP"]["/N"].get_data()
     editor.update_note(0, note["index"], "Nota aggiornata")
     assert editor.notes()[0][0]["text"] == "Nota aggiornata"
+    revision = editor.path
+    editor.move_note(0, note["index"], (67.25, 117.5), revision)
+    moved = editor.notes()[0][0]
+    assert moved["rect"] == pytest.approx((67.25, 117.5, 91.25, 141.5))
+    assert moved["text"] == "Nota aggiornata" and moved["movable"]
+    with PdfReader(editor.path) as changed:
+        updated = changed.pages[0]["/Annots"][0].get_object()
+        assert updated["/AP"]["/N"].get_data() == obj["/AP"]["/N"].get_data()
+        assert updated["/C"] == obj["/C"] and updated["/Name"] == obj["/Name"]
+    editor.undo()
+    assert editor.path == revision and editor.notes()[0][0]["rect"] == note["rect"]
+    editor.redo()
+    assert editor.notes()[0][0] == moved
     output = tmp_path / "notes.pdf"
     editor.save_as(output)
     reopened = PDFEditor(output)
-    assert reopened.notes()[0][0]["rect"] == pytest.approx(note["rect"])
+    assert reopened.notes()[0][0] == moved
     reopened.close()
     editor.update_note(0, 0, None)
     assert not editor.notes()
@@ -70,6 +84,57 @@ def test_note_at_page_edge_remains_inside_page_and_invalid_position_does_not_com
         with pytest.raises(PDFOperationError):
             editor.add_note(0, "Bad", position)
         assert editor.path == previous
+        with pytest.raises(PDFOperationError):
+            editor.move_note(0, 0, position, previous)
+        assert editor.path == previous
+    for index, position in [(True, (2, 1)), (1, (1, 1)), (0, (True, 1)), (0, (2,))]:
+        with pytest.raises(PDFOperationError):
+            editor.move_note(0, index, position, previous)
+        assert editor.path == previous
+    editor.move_note(0, 0, (1, 2), previous)
+    with pytest.raises(PDFOperationError):
+        editor.move_note(0, 0, (20, 20), previous)
+    assert editor.notes()[0][0]["rect"] == (1, 2, 25, 26)
+    editor.close()
+
+
+def test_note_move_rejected_in_encrypted_document(content_pdf, tmp_path):
+    from pypdf.annotations import Text
+    writer = PdfWriter(clone_from=content_pdf)
+    writer.add_annotation(0, Text(rect=(10, 30, 50, 45), text="Read only"))
+    writer.encrypt("", "owner")
+    source = tmp_path / "read-only.pdf"
+    writer.write(source)
+    editor = PDFEditor(source)
+    assert not editor.notes()[0][0]["movable"]
+    with pytest.raises(PDFOperationError):
+        editor.move_note(0, 0, (200, 300), editor.path)
+    assert not editor.dirty
+    editor.close()
+
+
+def test_move_existing_note_retains_custom_size_and_respects_locked_notes(content_pdf, tmp_path):
+    from pypdf.annotations import Text
+    writer = PdfWriter(clone_from=content_pdf)
+    for key, flag in (("/F", 4), ("/F", 64), ("/F", 128), ("/Flags", 128)):
+        note = Text(rect=(10, 30, 50, 45), text=str(flag))
+        note.pop("/F", None)
+        note.pop("/Flags", None)
+        note[NameObject(key)] = NumberObject(flag)
+        writer.add_annotation(0, note)
+    source = tmp_path / "existing.pdf"
+    writer.write(source)
+    before = source.read_bytes()
+    editor = PDFEditor(source)
+    assert [row["movable"] for row in editor.notes()[0]] == [True, False, False, False]
+    editor.move_note(0, 0, (400, 600), editor.path)
+    assert editor.notes()[0][0]["rect"] == (360, 585, 400, 600)
+    previous = editor.path
+    for index in (1, 2, 3):
+        with pytest.raises(PDFOperationError):
+            editor.move_note(0, index, (50, 50), previous)
+        assert editor.path == previous
+    assert source.read_bytes() == before
     editor.close()
 
 

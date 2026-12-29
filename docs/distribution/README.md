@@ -4,7 +4,26 @@ All commands below start at the repository root unless stated otherwise.
 The packaging implementation is in [build_tools](../../build_tools/README.md).
 Document processing stays local. Windows x64 is the verified platform.
 
+The minimum interpreter for source builds is **Python 3.14**, as declared in
+[`pyproject.toml`](../../pyproject.toml). Recreate older virtual environments
+with a supported interpreter. Windows release builds require the exact CPython
+x64 version in [`requirements-release.txt`](../../requirements-release.txt).
+The standalone packages include Python.
+
 ## Build metadata
+
+Edit only `project.version` and `project.authors[0].name` in
+[`pyproject.toml`](../../pyproject.toml) to change the application version
+and publisher. Use a three-part numeric version. Run the normal build after
+editing these fields. The build refreshes package metadata and generates
+`project.json` inside the compiled package for the GUI, CLI and workers.
+Windows includes it in the integrity manifest. Inno Setup reads the version
+and publisher from the verified application executable. Linux uses the same
+values for the Debian package and the application inside the AppImage.
+
+The GitHub repository, Windows registration keys and Linux desktop ID are
+stable identifiers. Changing the author leaves them intact. Qt uses the author
+as its organization name, which also determines its local data directory.
 
 Native installers compile OpenCV from a versioned source archive after checking
 its SHA-256. The wheel is built in a separate temporary virtualenv with Intel
@@ -20,11 +39,26 @@ compile MuPDF sources in a temporary directory outside the account's home.
 An older cached MuPDF library with a profile path is rebuilt during environment
 preparation.
 
-Packaging checks the payload for the build account's paths in plain files,
-compressed PyInstaller modules and ZIP entries. Windows checks the installer
-bytes after assembling the verified payload. Linux also unpacks and checks the
-finished Debian package and AppImage before copying them to `dist/linux/`. Build logs and
-virtualenv metadata belong in local build directories.
+Windows and Linux builds run a local privacy and library audit before copying
+the installer to the output directory. It checks build identifiers, local paths,
+common credential patterns and private file types in the application, PyInstaller
+modules and nested ZIP or DOCX files. It compares compiled modules, dependency
+records and native files with their build inputs. The build stops for unknown
+components. Review their origin before updating the dependency list in
+`build_tools/common/package_audit.py`.
+
+Windows verifies Microsoft runtime DLL signatures and compares the solid Inno
+Setup payload with the checked bundle. A change to the Inno archive format
+requires reviewing the reader. Linux checks system library ownership with
+`dpkg-query`, compares the portable archive and checks the extracted Debian
+package and AppImage. The audit verifies the upstream archives by hash and
+checks the generated source archive metadata separately.
+
+Find local reports and SHA-256 hashes under `build/privacy-review/`. WSL copies
+the Linux report back to the checkout. Keep reports and logs out of release
+assets. Compare the report hashes to the exact release files after each build.
+These checks cannot establish that every possible personal identifier is absent
+or authenticate the original dependency supply chain.
 
 The Linux portable archive and AppImage use neutral ownership metadata. The
 AppImage has normalized filesystem timestamps and excludes extended attributes.
@@ -119,7 +153,7 @@ integrity verification after signing. `-SkipSmokeTest` is rejected for releases.
 
 ## Linux
 
-Build natively on glibc Linux with Python 3.11+, a C/C++ compiler, make, the
+Build natively on glibc Linux with Python 3.14+, a C/C++ compiler, make, the
 Qt desktop libraries, `dpkg-deb`, `squashfs-tools` and a running Docker engine.
 The reference build host is Ubuntu 26.04.
 The `.deb` records its architecture and the build host's glibc version as the
@@ -128,7 +162,7 @@ minimum supported version. For the Qt X11 platform plugin on Ubuntu, install
 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1`.
 
 ```bash
-python3 -m venv .venv-build
+python3.14 -m venv .venv-build
 bash build_tools/common/prepare_unix.sh .venv-build/bin/python
 .venv-build/bin/python scripts/build.py
 ```
@@ -151,8 +185,9 @@ paths and tests the packaged CLI and PDF workers. The dependency archive stores
 the launcher sources and compiler recipe. See the
 [relinking instructions](../../SOURCE_CODE.md#rebuild-and-relink-the-appimage-launcher).
 
-From Windows with an existing Ubuntu WSL distribution, Python with venv,
-`rsync`, Docker available from WSL and the Linux prerequisites installed:
+For builds from Windows, install Python 3.14+ with `venv`, `rsync` and the Linux
+prerequisites in Ubuntu WSL. Ensure Docker is available from WSL. The first
+build uses `python3` unless `APE_LINUX_PYTHON` selects another interpreter.
 
 ```powershell
 .\build_tools\linux\build_linux_installer.bat -Distribution Ubuntu
@@ -165,11 +200,11 @@ The script does not install system packages or change another project's venv.
 
 ## macOS
 
-Use a Mac with Xcode Command Line Tools and Python 3.11+ of the target
+Use a Mac with Xcode Command Line Tools and Python 3.14+ of the target
 architecture. Apple Silicon and Intel use separate native builds.
 
 ```bash
-python3 -m venv .venv-build
+python3.14 -m venv .venv-build
 bash build_tools/common/prepare_unix.sh .venv-build/bin/python
 .venv-build/bin/python scripts/build.py
 ```
@@ -228,6 +263,20 @@ All 1,801 files from that revision's Git export match the corresponding files
 in the Qt source archive. The Linux build revision above comes from the SDK
 SBOM. Both prepared 1.3.2 `DependencySources.zip` files contain the source
 archive with the verified SHA-256.
+
+### Qt PDF with PySide6 6.12.1 on Windows x64
+
+The development environment uses PySide6_Pdf 6.12.1.140. Qt6Pdf.dll and
+Qt6PdfWidgets.dll match the [Windows SDK snapshot](https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtpdf/6121/61400/msvc2022_64/Updates.xml)
+`6.12.1-0-202611261246` after excluding the PE checksum, certificate directory
+entry and Authenticode certificate table in memory. The SDK's Qt PDF SPDX file
+identifies revision `3a2e0225bb1a65795dcbd4b150279085d19d956a`.
+The [source catalog](https://download.qt.io/online/qtsdkrepository/all_os/extensions/qtwebengine/6121/61400/src_doc_examples/extensions.qtwebengine.6121.61400.src/)
+lists `6.12.1-0-202611261246qtwebengine-everywhere-src-6.140.0.tar.xz`.
+Its SHA-256 is `dcaf1b9e65457ae04d36964676db928e191de4023e56b9001aa1cd0b18c65e69`.
+The release tooling pins that archive by both Qt and Qt PDF versions. Recheck
+the binaries in each final installer and the corresponding source archives
+before publication. The Windows development check does not cover Linux or macOS.
 
 ## Verification
 

@@ -9,8 +9,8 @@ from pypdf.generic import NameObject, NumberObject, RectangleObject
 from test_gui import text_pdf
 from test_pdf_forms import form_pdf
 from ape_pdf_studio.core.editor import PDFEditor, PDFOperationError
-from ape_pdf_studio.core.page_coordinates import displayed_size
-from ape_pdf_studio.core.rpc_validation import result
+from ape_pdf_studio.core.documents.page_coordinates import displayed_size
+from ape_pdf_studio.core.workers.rpc_validation import result
 
 
 def stroke(page=0):
@@ -153,7 +153,7 @@ def test_new_tools_preserve_filled_forms_and_shift_widgets(form_pdf):
 
 def test_complex_ink_read_stays_within_ipc_budget(text_pdf):
     import io
-    from ape_pdf_studio.core import rpc_codec
+    from ape_pdf_studio.core.workers import rpc_codec
     editor = PDFEditor(text_pdf)
     try:
         rows = []
@@ -173,7 +173,7 @@ def test_complex_ink_read_stays_within_ipc_budget(text_pdf):
 
 
 def test_watermark_and_ink_print_flags(text_pdf):
-    from ape_pdf_studio.core.print_source import PrintSource
+    from ape_pdf_studio.core.documents.print_source import PrintSource
     editor = PDFEditor(text_pdf)
     try:
         editor.add_watermark('BOZZA', 40, [.3, .3, .3], .2, -45)

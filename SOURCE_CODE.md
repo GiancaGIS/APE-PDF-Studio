@@ -1,6 +1,6 @@
 # Corresponding source and rebuilding APE PDF Studio
 
-Copyright (C) 2026 GiancaGIS. APE PDF Studio is licensed under AGPL-3.0-only.
+Copyright (C) 2027 GiancaGIS. APE PDF Studio is licensed under AGPL-3.0-only.
 
 The **same GitHub release as the Windows and Linux installers** provides the
 application source through **Source code (zip)** at no additional charge.
@@ -70,7 +70,7 @@ chmod +x APEPDFStudio-rebuilt.AppImage
 ## Rebuild the application on Windows x64
 
 1. Unpack GitHub's **Source code (zip)** from the matching version tag. Install the CPython version recorded in
-   `dependency-manifest.json` (the current release uses Python 3.14.5 x64).
+   `dependency-manifest.json` (the current release uses Python 3.14.11 x64).
 2. Install Visual Studio/Build Tools with Desktop development with C++, x64
    MSVC and Windows SDK; install Inno Setup 6.3 or later to build the installer.
    These are separately available system/build tools, not application code.

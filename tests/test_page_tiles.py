@@ -3,7 +3,7 @@ import pytest
 pytest.importorskip("PySide6")
 from PySide6.QtCore import QRectF
 
-from ape_pdf_studio.ui.page_tiles import visible_tiles, viewport_plan, VISIBLE_PIXEL_BUDGET, TILE_EDGE
+from ape_pdf_studio.ui.viewer.page_tiles import visible_tiles, viewport_plan, VISIBLE_PIXEL_BUDGET, TILE_EDGE
 
 
 @pytest.mark.parametrize("ratio", [1., 1.25, 1.5, 2.])

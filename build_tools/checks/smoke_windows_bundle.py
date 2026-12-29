@@ -204,7 +204,16 @@ def main():
         cli_source = work / "CLI con spazi e accenti è.pdf"
         shutil.copyfile(source, cli_source)
         info = run_cli(cli_source, "info")
-        if b"Pages: 1" not in info.stdout:
+        # GUI preferences take precedence over the smoke test's English fallback.
+        import locale
+        sys.path.insert(0, str(root / "src"))
+        from ape_pdf_studio.preferences import application_settings, saved_language
+        from ape_pdf_studio.core.localization import catalog
+        language = saved_language(application_settings(), "en")
+        key = "Pagine: {0}"
+        expected = (key if language == "it" else catalog(language)[key]).format(1)
+        if not any(expected.encode(encoding, errors="replace") in info.stdout.splitlines()
+                   for encoding in ("utf-8", locale.getencoding())):
             raise RuntimeError("Info CLI mancanti sulla console.")
         rotated = work / "CLI rotated.pdf"
         run_cli(cli_source, "rotate", "1", "-o", rotated)
@@ -303,7 +312,7 @@ def main():
 
         svg, layers = work / "page.svg", work / "layers.json"
         run("vector", request={"path": str(source), "page": 0, "output": str(svg), "layers": str(layers)})
-        from ape_pdf_studio.core.vector_protocol import validate
+        from ape_pdf_studio.core.workers.vector_protocol import validate
         drawing=validate(json.loads(svg.read_bytes()))
         if not drawing['layers']:
             raise RuntimeError("Conversione vettoriale fallita.")
@@ -342,7 +351,7 @@ def main():
             "language": "ita+eng", "download": False,
         }), encoding="utf-8")
         if models:
-            from ape_pdf_studio.core.ocr import stage_tessdata
+            from ape_pdf_studio.core.documents.ocr import stage_tessdata
             stage_tessdata('ita+eng',models,work/'tessdata',download=False)
         run("ocr", (request,))
         with PdfReader(recognized) as doc:
@@ -408,8 +417,9 @@ def main():
             if len(reader.get_fields()) != 8:
                 raise RuntimeError("Il modulo di esempio non contiene tutti i campi.")
         passed("Esempio AcroForm: otto campi statici e collegamenti espliciti, senza contenuti attivi")
+        # A GUI child may outlive the launcher briefly and keep its cwd locked on Windows.
         process = subprocess.Popen(
-            [str(gui), str(form_example)], cwd=work, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            [str(gui), str(form_example)], cwd=gui.parent, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

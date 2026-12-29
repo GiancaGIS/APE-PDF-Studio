@@ -200,8 +200,8 @@ def test_os_file_open_events_are_delivered_to_existing_tabs(app, window, instanc
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Real Windows AppContainer boundary')
 def test_pdf_appcontainer_cannot_send_open_requests_to_gui(instances):
-    from ape_pdf_studio.core.private_work import PrivateDirectory
-    from ape_pdf_studio.core.sandbox import wrap_command
+    from ape_pdf_studio.core.security.private_work import PrivateDirectory
+    from ape_pdf_studio.core.security.sandbox import wrap_command
     owner = instances()
     assert owner.start([])
     with PrivateDirectory() as work:
@@ -339,6 +339,7 @@ class Window(OriginalWindow):
         self.timer.timeout.connect(lambda: self.a_exit.trigger() if (root/'stop').exists() else None)
         self.timer.start(25)
     def schedule_update_check(self): pass
+    def recover_documents(self): pass
     def open_pdf(self, path):
         super().open_pdf(path)
         data={'pid':os.getpid(),'tabs':self.tabs.count(),

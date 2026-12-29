@@ -9,13 +9,13 @@ from PySide6.QtCore import QCoreApplication, QSettings
 from test_gui import app, text_pdf
 from ape_pdf_studio.core.errors import PDFSecurityError
 from ape_pdf_studio.core.localization import LANGUAGES, catalog, current_language, normalize_language, tr
-from ape_pdf_studio.core.security import SecurityReport, check_pdf
-from ape_pdf_studio.ui.content_dialogs import NoteDialog
+from ape_pdf_studio.core.security.policy import SecurityReport, check_pdf
+from ape_pdf_studio.ui.dialogs.content_dialogs import NoteDialog
 from ape_pdf_studio.ui.language import configure_language
 from ape_pdf_studio.ui.main_window import MainWindow
-from ape_pdf_studio.ui.ocr import OcrDialog
-from ape_pdf_studio.ui.properties_dialog import PropertiesDialog
-from ape_pdf_studio.ui.settings_dialog import SettingsDialog
+from ape_pdf_studio.ui.dialogs.ocr import OcrDialog
+from ape_pdf_studio.ui.dialogs.properties_dialog import PropertiesDialog
+from ape_pdf_studio.ui.dialogs.settings_dialog import SettingsDialog
 
 
 @pytest.fixture
@@ -59,9 +59,9 @@ def test_all_explicit_application_messages_have_translations():
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr":
                 if node.args and isinstance(node.args[0], ast.Constant):
                     messages.add(node.args[0].value)
-    from ape_pdf_studio.core.metadata import EDITABLE_FIELDS
-    from ape_pdf_studio.core.security import FINDINGS
-    from ape_pdf_studio.core.ocr import LANGUAGES as OCR_LANGUAGES
+    from ape_pdf_studio.core.documents.metadata import EDITABLE_FIELDS
+    from ape_pdf_studio.core.security.policy import FINDINGS
+    from ape_pdf_studio.core.documents.ocr import LANGUAGES as OCR_LANGUAGES
     from ape_pdf_studio.ui.theme import THEMES
     messages.update(EDITABLE_FIELDS.values())
     messages.update(FINDINGS.values())

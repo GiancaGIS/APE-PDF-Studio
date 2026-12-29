@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from pypdf import PdfReader
 
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.ui.content_dialogs import TextEditDialog
+from ape_pdf_studio.ui.dialogs.content_dialogs import TextEditDialog
 from test_gui import app, text_pdf, window, wait_for
 
 

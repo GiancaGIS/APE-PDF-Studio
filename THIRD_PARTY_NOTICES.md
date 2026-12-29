@@ -1,6 +1,6 @@
 # Third-party notices
 
-APE PDF Studio — Copyright (C) 2026 GiancaGIS — AGPL-3.0-only.
+APE PDF Studio — Copyright (C) 2027 GiancaGIS — AGPL-3.0-only.
 
 The application combines third-party software. Each component retains its
 original copyright and license; the application license does not relicense
@@ -27,8 +27,8 @@ files, with download provenance and SHA-256 checksums in `source-manifest.json`.
 | Cython | Apache-2.0 compiler; generated runtime utility code retains its applicable upstream notices. Exact compiler source and license accompany the build/source distribution. Cython itself is not required at application runtime. | https://github.com/cython/cython |
 
 Original upstream archives are preserved without modification. The corrected
-PyMuPDF/MuPDF build is derived using `scripts/prepare_patched_mupdf.py` and
-`scripts/build_patched_mupdf.ps1`; the manifests record its versions and
+PyMuPDF/MuPDF build is derived using `build_tools/common/prepare_patched_mupdf.py` and
+`build_tools/windows/build_patched_mupdf.ps1`. The manifests record its versions and
 derivation. Regenerate the manifests when dependencies change.
 
 Native installers use OpenCV built with `build_tools/common/build_opencv.py`.

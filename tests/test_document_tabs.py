@@ -7,7 +7,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from test_gui import app, text_pdf, window
-from ape_pdf_studio.ui.document_tabs import DocumentTabs
+from ape_pdf_studio.ui.viewer.document_tabs import DocumentTabs
 from ape_pdf_studio.ui.icons import icon
 
 

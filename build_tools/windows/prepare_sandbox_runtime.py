@@ -6,7 +6,7 @@ import sys
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    target = root/'.dev-deps/sandbox-python'
+    target = root/'.dev-deps/sandbox-python-3.14.11'
     target.mkdir(parents=True, exist_ok=True)
     base = Path(sys.base_prefix)
     for name in ('python.exe','python3.dll','python314.dll','vcruntime140.dll','vcruntime140_1.dll','LICENSE.txt'):

@@ -119,15 +119,21 @@ def capture(output, work):
             sample.viewer.verticalScrollBar().setValue(0)
             settle(window, sample)
             save(window, 'main_window.png')
+            window._apply_color_theme('blue', 'dark')
+            settle(window, sample)
+            save(window, 'main_window_2.png')
+            window._apply_color_theme('blue', 'light')
+            settle(window, sample)
             bar = window.tabs.tabBar()
             bottom = bar.mapTo(window, QPoint(0, bar.height())).y()
             save(window, 'main_tools.png', QRect(0, 0, window.width(), bottom))
             for button, action, name in (
-                    (window.annotate_button, window.a_signature, 'menu_1.png'),
-                    (window.pages_button, window.a_split, 'menu_2.png')):
+                    (window.annotate_button, window.a_stamp, 'menu_1.png'),
+                    (window.pages_button, window.a_split, 'menu_2.png'),
+                    (window.tools_button, window.a_signature, 'menu_3.png')):
                 menu = button.menu()
                 menu.popup(button.mapToGlobal(QPoint(0, button.height())))
-                menu.setActiveAction(action)
+                menu.tiles[action].setFocus(Qt.FocusReason.TabFocusReason)
                 app.processEvents()
                 save(menu, name)
                 menu.hide()
@@ -166,6 +172,7 @@ def capture(output, work):
             paragraph.set_zoom(95)
             paragraph.viewer.horizontalScrollBar().setValue(0)
             paragraph.viewer.verticalScrollBar().setValue(0)
+            paragraph.inline_text.reflow.setChecked(True)
             window.edit_text_at(paragraph, 0, QPointF(65, 140))
             inline = paragraph.inline_text
             wait_until(lambda: inline.control is not None)

@@ -9,9 +9,9 @@ import sys
 import time
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
-from ape_pdf_studio.core import rpc_codec
-from ape_pdf_studio.core.vector_protocol import validate
-from ape_pdf_studio.core.worker_protocol import Messages
+from ape_pdf_studio.core.workers import rpc_codec
+from ape_pdf_studio.core.workers.vector_protocol import validate
+from ape_pdf_studio.core.workers.worker_protocol import Messages
 
 
 def main():

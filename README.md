@@ -40,22 +40,28 @@ APE PDF Studio uses **PySide6** for the interface, **MuPDF / Qt SVG** for vector
 
 ![APE PDF Studio with three PDF tabs, page thumbnails and the current editing toolbar](images/main_window.png)
 
-![APE PDF Studio with three PDF tabs, page thumbnails and the current editing toolbar](images/main_window_2.png)
+![Dark appearance with the same PDF tabs and page thumbnails](images/main_window_2.png)
 
 <details>
 <summary>Toolbar and menus</summary>
 
-The toolbar groups text editing, freehand drawing, annotations and page operations.
+The menu bar groups commands under **File**, **Edit**, **View**, **Pages**, **Annotate**, **Forms**, **Tools** and **Help**.
+The toolbar appears when you open a document. In a narrow window, **Open** and **Edit text** keep their icons and tooltips.
+Use the arrow keys to move around each tool grid, **Enter** to run a command and **Esc** to close the grid.
 
 ![Current toolbar and document tabs](images/main_tools.png)
 
-| Annotate: signatures, drawings, forms and OCR | Pages: insert, reorder, watermark and split |
-| --- | --- |
-| ![Annotate menu including Add signature from image](images/menu_1.png) | ![Pages menu including blank pages, watermark and Split PDF](images/menu_2.png) |
+| Annotate | Pages | Tools |
+| --- | --- | --- |
+| ![Text selection, drawing, notes and stamps](images/menu_1.png) | ![Page organization, rotation, extraction and splitting](images/menu_2.png) | ![OCR, images, forms, signature and document tools](images/menu_3.png) |
 
 </details>
 
 ## Quick start
+
+Running from source requires **Python 3.14 or later**. If your virtual environment
+uses an older interpreter, recreate it with a supported version before installing
+dependencies. The standalone packages include their own Python runtime.
 
 ### Windows
 
@@ -65,7 +71,7 @@ Run the helper from the project folder:
 .\run_windows.bat
 ```
 
-It prepares `.venv-build`, the corrected MuPDF build and the native Windows sandbox, then starts the app. Source builds require **CPython 3.14.5 x64, Visual Studio C++ Build Tools and Windows SDK**. The standalone installer includes the required runtime. For manual setup:
+It prepares `.venv-build`, the corrected MuPDF build and the native Windows sandbox, then starts the app. The BAT reuses a dedicated launcher in `build/windows/sandbox-run` when the source files, build script and binary hashes match. Tests and packaging use `build/windows/sandbox` independently. Source builds require **CPython 3.14.11 x64, Visual Studio C++ Build Tools and Windows SDK**. The standalone installer includes the required runtime. For manual setup:
 
 ```powershell
 py -3.14 -m venv .venv-build
@@ -84,11 +90,14 @@ python -m ape_pdf_studio examples/sample_document.pdf
 
 ### macOS / Linux
 
+Install Python 3.14 or later with `venv` and a C/C++ toolchain. The helper uses
+`python3.14` when available and otherwise uses `python3` to create `.venv`.
+
 ```bash
 bash run_linux.sh
 ```
 
-Alternatively, create a virtual environment, install with `python -m pip install -e .`, and run `python -m ape_pdf_studio`. Windows is the verified platform; macOS/Linux behavior and platform-specific resource limits need testing on the target system.
+The helper builds the reviewed MuPDF runtime if needed. For a manually created virtual environment, run `bash build_tools/common/prepare_unix.sh .venv/bin/python --runtime-only` before starting `.venv/bin/python -m ape_pdf_studio`. Windows is the verified platform. macOS/Linux behavior and platform-specific resource limits need testing on the target system.
 
 For a Linux `.deb`, AppImage and portable archive or a macOS `.pkg` and app ZIP, follow the
 [native build guide](docs/distribution/README.md), which also covers Linux
@@ -98,20 +107,22 @@ packaging from Windows through WSL.
 
 1. Open one or more PDFs, or drag them into the window.
 2. Use **Pages**, **Outline**, and **Search** in the sidebar to navigate.
-3. Press **Ctrl+F** and type your query. The first result is selected automatically; use the arrows, **F3**, **Shift+F3**, or the result list to move between matches.
+3. Press **Ctrl+F** to search from the current page or start with the selected text. Drag the magnifying glass to move the floating bar. Use **Enter** or **F3** to move forward, **Shift+Enter** or **Shift+F3** to go back, and **Esc** to close the bar.
 4. Drag over text or double-click a word to select it. With the PDF focused, **Ctrl+A** selects the current page's text and **Esc** clears the selection.
-5. Right-click for **Copy text**, **Highlight**, or **Underline**, also available under **Annotate**.
+5. Right-click for **Copy text**, **Highlight**, or **Underline**, also available in the **Annotate** toolbar grid.
 6. Use **Save as** to write your edits. **Save** asks for a destination on the first export, then updates that working copy.
 
-Text selection works on one page at a time; search covers the whole document. Scanned pages without a text layer need [OCR](#ocr) before their words can be searched or selected.
+**Ctrl+Alt+F** opens search options. Choose the current page, a range, the entire document or all open PDFs. Refine matches by case, whole words, accents, spacing and end-of-line hyphenation. Enable multiple terms to find any of up to 12 alternatives separated by a semicolon. Notes, bookmarks and form values are optional. The sidebar lists excerpts by page in the active document. Results appear in batches. A partial or interrupted search can be repeated with a narrower scope.
+
+For scans, the OCR button offers local recognition on a temporary copy. Closing search or changing the PDF revision discards the copy. Use the regular [OCR](#ocr) command to make recognized text selectable and save it. After search completes, the options menu can extract matching pages from the current PDF or add highlights to text matches with confirmation. **Ctrl+Z** undoes the highlights together.
 
 Opening PDFs from File Explorer, **Open with**, or command-line file arguments reuses the application's existing window for the current user/session. Each new document opens in a tab; reopening the same file selects its existing tab and retains unsaved edits. Launching the app without a file brings the existing window forward. Requests received during document loading or a modal dialog wait their turn, and opening several files together does not create additional application windows. The local channel accepts only bounded lists of absolute PDF paths; documents still pass through the usual security checks and sandbox. The CLI and private PDF workers remain separate processes.
 
 ## Appearance and language
 
-The interface starts in **Italian**. To switch to English on first launch, open **Impostazioni → Aspetto e lingua…**, choose **English**, and click **Applica** or **OK**. Restart the program to apply the language.
+The interface starts in **Italian**. To switch to English on first launch, open **Strumenti → Preferenze…**, choose **English**, and click **Applica** or **OK**. Restart the program to apply the language.
 
-With English selected, use **Settings → Appearance and language…** or **Ctrl+,** to choose **Italiano**, **Español**, **English**, or **Français**. The preference is saved for the current user and takes effect at the next start. **Cancel** discards a selection that has not been applied.
+With English selected, use **Tools → Preferences…** or **Ctrl+,** to choose **Italiano**, **Español**, **English**, or **Français**. The preference is saved for the current user and takes effect at the next start. **Cancel** discards a selection that has not been applied.
 
 Menus, dialogs, messages, and progress text follow the selected language. PDF text, notes, and metadata keep their contents. Interface and OCR support the same four languages: Italian, English, Spanish and French. OCR recognition language is selected independently of the interface language. The translations are included in the application and installer and work offline.
 
@@ -181,20 +192,39 @@ The application icon is included in the window, executables, installer, and shor
 
 ## Page organization and editing
 
+- **Pages → Organize pages** shows a thumbnail grid. Select ranges with Shift or individual pages with Ctrl. Drag a page or selection onto the left half of a thumbnail to place it before that page, or onto the right half to place it after. A line marks the insertion point. Press Esc to cancel the drag.
+- Rotate, duplicate, delete or extract the selection, drop a PDF into the grid, or copy or move pages to the end of another editable tab. Each affected document has its own undo history. Save both documents after a move.
+- **Pages → Number pages** adds a starting number, optionally followed by the last number, in one of six header or footer positions. The numbers are static page content. Apply them after organizing the pages.
+- **Pages → Manage bookmarks** adds, renames, nests, reorders or removes entries. Saving the outline recreates page destinations at the top of each page and discards custom zoom and styles.
+- **File → Create PDF from images** takes up to 100 PNG or JPEG files. Drag them into order before saving. Each image fits one portrait or landscape A4 page. Limits are 16 MiB and 16 megapixels per image, 128 MiB and 64 megapixels overall.
+- **Edit → Insert image** places an image on the document. Drag to reposition, resize with the bottom right corner and confirm. **Edit image** selects an individual image on the current page for movement, resizing, rotation, replacement or removal. It supports direct raster image objects. Inline images, vector artwork and images nested in PDF forms are outside this tool's scope. Clipping in the original PDF can affect the result. Removing an image is not secure redaction.
+- **Annotate → Insert stamp** offers six presets, custom text, color, today's date or a PNG/JPEG stamp. A transparent PNG retains its transparency. Stamps become static page content when confirmed.
 - Click the page number, enter a destination, and press **Enter**. Leaving the field also confirms it; **Esc** cancels the typed value.
-- Rotate pages by ±90° from **Pages**, **Edit**, or the thumbnail context menu.
+- Rotate pages by ±90° from **Pages → Current page** or the thumbnail context menu.
 - Delete a page with confirmation while keeping at least one page in the document.
-- Move a page up or down one position from **Edit**.
+- Move a page up or down one position from **Pages → Current page**.
 - Insert another PDF after the current page.
-- Add text notes, highlight selected text, or underline it.
-- Use **Edit text → Paragraph reflow** to edit a recognized paragraph and wrap words within its column. Disable reflow to edit a single span. Font substitution can change its appearance; scans require OCR.
+- Add a note with **Ctrl+M** and click the page to place it. Click its yellow marker to open the note or drag it to reposition it on the same page. **Esc** cancels a drag. **Ctrl+Z** undoes a completed move. Locked notes and notes in read-only documents stay in place.
+- Highlight or underline selected text.
+- **Edit text** starts in **Correction** mode for small changes such as fixing a date or an amount. Switch to **Paragraph** to wrap text within its column. Font substitution can change the appearance. Scans require OCR.
 - Extract ranges such as `1,3-5`.
-- Export the current page as an image from **Pages**, **File → Export**, or its thumbnail context menu.
+- Export the current page as an image from **File → Export** or its thumbnail context menu.
 - Undo and redo page edits and annotations.
+
+## Measuring a PDF
+
+Choose **Tools → Measure** or press **Ctrl+Shift+M**. At 1:1, the ruler uses the physical dimensions of the cropped PDF page, including its rotation and user unit. For example, half the width of a portrait A4 page is 10.5 cm. Zooming in helps place the endpoints more precisely. A paper print matches these dimensions when printed at actual size, without fit-to-page scaling.
+
+- Drag or click two points for **Distance** or **Rectangle**. Hold **Shift** to constrain the direction or draw a square. Use the 3× magnifier to position the pointer.
+- Click successive vertices for an open **Path length**, a closed **Perimeter** or an **Area**. Double-click or press **Enter** to finish. **Backspace** removes the last vertex and **Esc** cancels the current drawing.
+- For **Angle**, click three points with the vertex second.
+- Select millimetres, centimetres, metres or inches. Choose a scale preset or set a custom factor. **Calibrate** lets you mark a known length and enter its real value in the selected unit. The scale updates temporary measurements on that page only. A 5 cm line at 1:100 represents 5 m. Scans may be stretched or skewed, so verify a second known distance before relying on a calibration.
+
+Use the temporary measurements list to revisit a result. **Ctrl+C** copies the selected value and **Delete** removes it. Closing the tool hides temporary results. Changing the document revision or closing the PDF clears them. To retain measurements, confirm **Add measurements to PDF** and save the document. This adds printable stamp annotations with fixed labels. **Ctrl+Z** undoes the batch. Read-only documents support temporary measurements only.
 
 ## OCR
 
-Open a scanned PDF and choose **Edit → Recognize text (OCR)…** or **Annotate → Recognize text (OCR)…**.
+Open a scanned PDF and choose **Tools → Recognize text (OCR)…**.
 
 | Option | Choices |
 | --- | --- |
@@ -251,10 +281,12 @@ Word layout is reconstructed. Check the result, especially for columns, tables, 
 
 Choose **File → Print…**, click the printer button, or press **Ctrl+P / ⌘P**. APE's print dialog places options on the left and a sheet preview on the right. Physical printing uses the installed system drivers.
 
-- Select a printer, supported paper size, orientation, color mode, and duplex mode according to the driver's reported capabilities. Duplex is disabled when unsupported.
+- Select a printer, supported paper size, orientation, and duplex mode. Duplex is disabled when unsupported.
+- Choose **Color**, **Grayscale**, **Pure black and white**, or **Simulated black using color**. Grayscale and black and white work even when the driver has no grayscale setting. Adjust brightness and contrast in the live preview. In black and white, raise the threshold to turn more shades black. **Reset colors** restores the destination’s default mode and neutral adjustments.
+- **Simulated black using color** gives black and neutral grays a slight blue tint. In this mode, brightness and contrast affect only neutral tones. Other colors and paper white stay unchanged. This experimental mode requests color printing. The driver and printer decide which inks to use and may still consume black ink.
 - Print all pages, the current page, a custom range, or the current view. Filter odd/even pages, reverse order, set copies, and collate. Preview navigation follows the actual copy order.
 - Fit to margins, shrink oversized pages, print at actual size, or set a custom scale from **10% to 1000%**. Auto-rotate and center content; effective scale and paper size are shown below the preview. The dashed margin border is a guide and is not printed.
-- Include printable PDF annotations, or exclude comments while retaining form fields. Vector printing is preferred where supported; complex images and effects use compatibility rendering. **Print as images** explicitly rasterizes at 150, 300, or 600 dpi. Large sheets are rasterized only where they intersect the paper, in tiles of up to 1024 × 1024 pixels.
+- Include printable PDF annotations, or exclude comments while retaining form fields. Vector printing is preferred where supported. Complex images, effects and pages with transparency under color adjustments use compatibility rendering. **Print as images** explicitly rasterizes at 150, 300, or 600 dpi. Large sheets are rasterized only where they intersect the paper, in tiles of up to 1024 × 1024 pixels.
 - **Save to PDF** creates a print-ready copy using the chosen size and scale, including unsaved edits. It does not change the open document or mark it as saved. Replacing an existing file requires confirmation; cancellation and errors preserve it.
 - Progress, interruption, and completion notifications are provided. For a physical printer, completion confirms delivery to the driver, not that the pages have left the printer. Interruption cannot withdraw sheets already in the print queue.
 
@@ -264,29 +296,35 @@ The print copy is a rendered document. It does not retain digital signatures, PD
 
 ### Saving and working copies
 
+The desktop app keeps one private recovery PDF per modified, unencrypted tab. It records the last applied revision, excluding unfinished drafts. Saving, undoing back to the saved revision or closing the document normally removes the recovery file. After an interruption the next launch offers to save a new copy, discard the recovery file or defer the choice. Copies expire 24 hours after their last update and are cleaned up at startup. They use the local account's private temporary storage. No password or original path is written alongside them.
+
 The original stays unchanged while you edit. Private copies and revisions live in a temporary folder until the tab closes.
 
 **Save as** can target the original file, but overwriting requires confirmation and history retains the previous revision. Writes use a temporary file in the destination folder followed by `os.replace`. You cannot export over a file belonging to another open tab, or extract pages over the current document.
 
-**Split PDF** is available from **File** and **Pages**. Choose one file per page, every N pages (including the final shorter group), or custom groups such as `1-3; 4,6; 5,7-10`. Custom groups must include every page exactly once. Preview the files and select a destination folder: the current revision, including applied form values and edits, is exported into a new `PDF_split` subfolder with numbered files. Existing folders receive a numeric suffix; existing PDFs are never overwritten. Cancellation or a failed export removes the files created by that split. The original document and its undo history remain intact. PDF parsing continues in the isolated worker, and Windows Internet provenance is retained.
+Choose **Pages → Split PDF**. Choose one file per page, every N pages (including the final shorter group), or custom groups such as `1-3; 4,6; 5,7-10`. Custom groups must include every page exactly once. Preview the files and select a destination folder: the current revision, including applied form values and edits, is exported into a new `PDF_split` subfolder with numbered files. Existing folders receive a numeric suffix; existing PDFs are never overwritten. Cancellation or a failed export removes the files created by that split. The original document and its undo history remain intact. PDF parsing continues in the isolated worker, and Windows Internet provenance is retained.
 
-**Insert blank page** is available under **Pages**, **Edit**, and the thumbnail context menu. Insert before or after any page, using that page's displayed dimensions or A4 portrait/landscape. The new page becomes the current page. Forms, bookmarks and metadata are retained; insertion supports undo/redo.
+Choose **Pages → Insert blank page** or use the thumbnail context menu. Insert before or after any page, using that page's displayed dimensions or A4 portrait/landscape. The new page becomes the current page. Forms, bookmarks and metadata are retained; insertion supports undo/redo.
 
-**Add watermark** under **Pages**, **Annotate** or **Edit** adds centered text to every page, including scanned pages. Choose text, color, size, opacity and rotation; long text scales to fit. The preview is illustrative. The watermark becomes static page content and can be undone during the editing session. PDF processing and validation run in the sandbox while the interface remains responsive.
+**Tools → Add watermark** adds centered text to every page, including scanned pages. Choose text, color, size, opacity and rotation; long text scales to fit. The preview is illustrative. The watermark becomes static page content and can be undone during the editing session. PDF processing and validation run in the sandbox while the interface remains responsive.
 
-**Draw** opens a secondary toolbar with **Pen**, **Pencil**, **Highlighter**, **Eraser** and **Select drawings**. Each brush remembers its own color, thickness and opacity for that tab. Open its dropdown or **Style** for a 30-color palette, custom colors, a live stroke preview and thickness/opacity sliders. Pencil starts thin and translucent; highlighter starts wide and translucent. The eraser has an adjustable diameter in points and a visible footprint on the page.
+**Annotate → Draw** opens a secondary toolbar with **Pen**, **Pencil**, **Highlighter**, **Eraser** and **Select drawings**. Each brush remembers its own color, thickness and opacity for that tab. Open its dropdown or **Style** for a 30-color palette, custom colors, a live stroke preview and thickness/opacity sliders. Pencil starts thin and translucent; highlighter starts wide and translucent. The eraser has an adjustable diameter in points and a visible footprint on the page.
 
 Drawing and **partial erasing happen locally in real time**, without synchronous PDF-worker calls during pointer gestures. The eraser cuts only the crossed sections of editable Ink, including between sampled points and across fast pointer movements; surviving fragments keep their appearance. Text, images, page backgrounds, notes and form widgets stay intact. **Ctrl+Z / Ctrl+Y** undo/redo one draft gesture; **Esc** cancels an unfinished gesture. **Select drawings** and **Delete drawing** (or Delete) remain available for removing a whole annotation.
 
 **Done**, saving, or another document edit commits the draft changes atomically as standard, printable PDF Ink annotations. Saving/closing handles pending edits; a failed commit keeps them available. Saved strokes remain editable after reopening, including supported Ink annotations from other viewers. Partial edits preserve the original annotation's identity, title and comment. Existing flattened drawings and scanned handwriting are page content and cannot be erased as Ink. Encrypted documents remain read-only. Editing of unusually complex annotations is bounded (2000 annotations / 20000 points per revision); a notice reports when some drawings cannot be edited. They remain rendered and preserved. Pen gestures accept up to 8000 sampled points, draft batches and retained undo geometry are bounded, and revision history supports undo after commit.
 
-**Annotate → Add signature from image…** imports a PNG or JPEG signature and previews it directly on the page. Drag to position it, use its bottom-right handle to resize proportionally, or set the width in millimeters. Click another page to place it there. **Insert signature**, Enter, saving, or switching to another editing tool commits the image as static, printable page content; Escape or **Cancel** discards the draft. Undo/redo applies to committed insertions during the current editing session. The saved image is embedded in the PDF, without a removable signature annotation or a dependency on the original image file. This is a visual signature, not a cryptographic digital signature or certificate. Transparent PNG backgrounds are preserved; JPEG backgrounds remain opaque. Existing forms, annotations, text, bookmarks and metadata are retained. Signature/PDF-A warnings and the read-only policy for encrypted PDFs still apply.
+**Tools → Add signature from image…** imports a PNG or JPEG signature and previews it directly on the page. Drag to position it, use its bottom-right handle to resize proportionally, or set the width in millimeters. Click another page to place it there. **Insert signature**, Enter, saving, or switching to another editing tool commits the image as static, printable page content; Escape or **Cancel** discards the draft. Undo/redo applies to committed insertions during the current editing session. The saved image is embedded in the PDF, without a removable signature annotation or a dependency on the original image file. This is a visual signature, not a cryptographic digital signature or certificate. Transparent PNG backgrounds are preserved; JPEG backgrounds remain opaque. Existing forms, annotations, text, bookmarks and metadata are retained. Signature/PDF-A warnings and the read-only policy for encrypted PDFs still apply.
 
 Signature images are copied privately and decoded only in the PDF sandbox, with a 16 MiB input limit, 16 megapixels and a maximum source side of 8192 pixels. Extremely narrow images (aspect ratio over 100:1) are rejected. The embedded raster is reduced to at most 2048 pixels per side. The GUI receives a bounded raw-pixel preview, without decoding the original image. Original images and PDFs are unchanged until an explicit PDF save, and signature assets are removed from the private workspace when applied or cancelled.
 
 ![A synthetic image signature positioned on the PDF page, with a resize handle, width control and Insert signature button](images/image_signature.png)
 
-**Edit text** opens the editor on the PDF page. Click a recognized box or use Alt+Up and Alt+Down to move between boxes. **Paragraph reflow** wraps the draft using PDF font metrics. **Format** controls font family, size, color, style and paragraph width. With **Selection only**, character formatting applies to the selected range. **Preview** shows the worker-rendered layout, including the effective fonts and line breaks. Use **New text** in an empty area or **Delete text** on a selected block. Both commands support undo and redo.
+**Edit text** opens a floating toolbar on the PDF page. Hover over text to see its bounds, click to place the cursor, double-click a word or drag to select characters. Alt+Up and Alt+Down move between boxes. **Correction** keeps the edit within one text span. If there is too little space, **Try paragraph reflow** carries the draft into the surrounding paragraph. Switch back before making further changes to return to the original draft.
+
+The preview updates after a short pause. Hold the eye button to compare it with the original. Check the preview when a substitute font is indicated. **Format** controls font family, style, color and size. Select characters first to format just that range. With no selection, the controls apply to the whole box. Paragraph mode adds alignment and width. On narrow screens the size and style controls move into **Format**.
+
+Use **New text** in an empty area. The **More options** menu includes **Delete block** and **Exit editing**. Deleting a block removes the entire selected span or paragraph. Use Backspace or Delete to remove individual characters. Applied changes support undo and redo.
 
 Enter inserts a line break in paragraphs. Ctrl+Enter applies the draft, or use Enter in single-span mode. Escape discards the draft. Save, print and export wait for the accepted revision while the viewer stays responsive. If an edit fails, the draft stays open with the reason.
 
@@ -316,7 +354,7 @@ After edits, the banner notes that signatures and declarations belong to the ori
 
 ### Prepare a form from a flat PDF
 
-Use **Annotate → Prepare form…** or **Edit → Prepare form…** (**Annota → Prepara modulo…** in Italian). A review panel opens beside the page. Enter the pages to analyze (for example `1,3-5`, at most 50 per operation), then select **Detect fields**. The detector suggests text fields and checkboxes using empty rectangles, underlines and nearby text. Scanned pages also use bounded image analysis. Optional local OCR reads labels using the same recognition language choices as document OCR, selected in **Label OCR language**, with already installed models. No document is uploaded and this feature does not download models. Without models, geometric detection still works and fields receive editable generic names.
+Use **Forms → Prepare form…** (**Moduli → Prepara modulo…** in Italian). A review panel opens beside the page. Enter the pages to analyze (for example `1,3-5`, at most 50 per operation), then select **Detect fields**. For just the current page, choose **Forms → Detect fields on this page**. The detector suggests text fields and checkboxes using empty rectangles, underlines and nearby text. Scanned pages also use bounded image analysis. Optional local OCR reads labels using the same recognition language choices as document OCR, selected in **Label OCR language**, with already installed models. No document is uploaded and this feature does not download models. Without models, geometric detection still works and fields receive editable generic names.
 
 Suggestions are highlighted directly on the page. Select a box to edit its unique name, label, type, multiline setting and dimensions. Drag a box to move it, or drag its lower-right handle to resize it. Choose **Draw text field** or **Draw checkbox** and drag on the page to add a missed field. Delete a suggestion with the panel button or **Delete** while the page is focused. **Esc** cancels an unfinished drawing. Blank table cells and decorative boxes can be false positives: review every suggestion.
 
@@ -328,7 +366,7 @@ Analysis runs in a separate, cancellable worker with a 90-second deadline and a 
 
 ### Modify existing fields
 
-Open **Annotate → Prepare form…** to select an existing field directly on the page or in the panel. Change its type to **Text**, **Checkbox**, **Dropdown** or **Choice list**; edit its name, label, multiline, required/read-only settings and geometry. For choices, enter one option per line, either `value` or `value | display label`. Existing export values and labels are retained unless edited. Radio groups already present can retain their type or be converted to another supported type; creating new radio groups is not supported. Signature fields and action buttons are excluded, and encrypted documents remain read-only.
+Open **Forms → Prepare form…** to select an existing field directly on the page or in the panel. Change its type to **Text**, **Checkbox**, **Dropdown** or **Choice list**; edit its name, label, multiline, required/read-only settings and geometry. For choices, enter one option per line, either `value` or `value | display label`. Existing export values and labels are retained unless edited. Radio groups already present can retain their type or be converted to another supported type; creating new radio groups is not supported. Signature fields and action buttons are excluded, and encrypted documents remain read-only.
 
 Repeated widgets share a field: changes to name, type and other properties apply to every instance, while movement and resizing affect the selected widget. Rename only the final component of a hierarchical name. **Delete field** removes all its instances. **Apply changes…** previews an explicit confirmation and commits editing, deletion and additions as one undoable operation. Changing type resets the field's current and default values; removing choice options drops selections that are no longer valid. Unrelated values and document structures are retained. Close preparation to fill the revised form on the page, then **Save / Save as**. Closing with pending edits asks whether to discard them.
 
@@ -336,7 +374,7 @@ Repeated widgets share a field: changes to name, type and other properties apply
 
 Open [`examples/modulo_compilabile.pdf`](examples/modulo_compilabile.pdf) to try text fields, multiline notes, a checkbox, a radio group, a dropdown, multiple selections and a read-only reference. It also includes two explicit links for testing the permission dialogs. Generate it again with `python scripts/examples/generate_form_example.py`; the sample contains no scripts or automatic submission.
 
-Click a highlighted field and fill it **directly on the PDF page**. Checkboxes and individual radio buttons respond to clicks; text, choices and lists use controls positioned inside the field. **Fill form** in the banner or **Edit** menu, or **Ctrl+Shift+F** (**Compila modulo** in Italian), focuses the first available field. **Tab / Shift+Tab** move between fields, including those on other pages. **Enter** confirms a single-line field; **Ctrl+Enter** confirms multiline notes. **Esc** discards the active field's pending changes.
+Click a highlighted field and fill it **directly on the PDF page**. Checkboxes and individual radio buttons respond to clicks; text, choices and lists use controls positioned inside the field. **Fill form** in the banner or **Forms** menu, or **Ctrl+Shift+F** (**Compila modulo** in Italian), focuses the first available field. **Tab / Shift+Tab** move between fields, including those on other pages. **Enter** confirms a single-line field; **Ctrl+Enter** confirms multiline notes. **Esc** discards the active field's pending changes.
 
 Leaving a field applies its value to the working copy as one undoable change. Use **Save / Save as** to write the PDF; saving also includes the currently focused field, and fields remain editable in compatible readers. Controls follow zoom, scrolling and viewport size. Invalid values or write failures retain the draft and prevent saving or closing until corrected or cancelled with Esc. **Ctrl+Z / Ctrl+Y** undo and redo applied field values; the original is preserved until you explicitly overwrite it.
 
@@ -360,7 +398,13 @@ Generated edit revisions are checked before entering the undo history or rendere
 
 Embedded attachments are reported and cannot be opened. HTTP/HTTPS/email links start disabled: use **Enable links…** in the document banner, or click an explicit link and confirm enabling it for that tab. Each opening then shows the exact destination and asks for confirmation, with **No** selected by default. Permission expires when the tab closes, does not affect other documents, and can be revoked with **Disable links**. Only explicit link annotations are handled. PDFs containing file:// or relative links can open for reading; a banner reports those links as disabled. Such links are excluded from all user activation paths and stripped from disposable PDFium display/print copies. Original files and editable saved revisions retain their links. Automatic actions and scripts are never executed; file/program launch actions, custom-protocol actions and form submission still block opening. The app rejects malformed addresses, credentials in web URLs, and email attachment parameters. Your browser or email application may contact external services after confirmation. PDF data is never automatically submitted.
 
-Attachments may remain in saved PDFs; they are not stripped or disinfected. Signed, PDF/A-declared, and encrypted documents must also pass the check. Encrypted PDFs are checked after successful authentication, using an empty password when the document permits opening without one.
+Use **Tools → PDF attachments…** or the document banner to list, add, extract or remove embedded files in editable PDFs. Each new file can be up to 32 MiB, subject to the 256 MiB document limit. The dialog shows the size stored in the PDF, which can differ from the original size. Removing an entry also removes its associated page attachment icons. Close the dialog to undo or redo edits and use **Save as** to keep the original. Changes can invalidate digital signatures or PDF/A compliance.
+
+Select one attachment and click **Extract…**. Each extraction requires confirmation, with **No** selected by default. Choose a new filename with the original extension. Extraction leaves the PDF and its undo history unchanged. Windows exports require a destination that supports the security zone marker.
+
+Only PDF, UTF-8 TXT, PNG and JPEG files are eligible. The worker checks the selected entry and its decoded content before export. Empty files, files over 32 MiB after decoding, images over 16 megapixels or 8192 pixels per side, encrypted PDFs and PDFs with security findings are rejected. Executables, scripts, archives, Office documents and all other formats remain blocked even after confirmation. These checks cannot guarantee that an attachment is harmless. Only extract files from a source you trust.
+
+APE never opens or executes attachments. Files you keep are embedded without disinfection and may be accessible in other viewers. Removing an attachment is not a forensic sanitization of every copy of its data. Signed, PDF/A-declared, and encrypted documents must also pass the check. Encrypted PDFs are checked after successful authentication, using an empty password when the document permits opening without one.
 
 **On Windows, PDF processing uses AppContainer.** Rendering, search, editing, forms, printing preparation and conversions run in workers without network capabilities or child processes, with access to their own private workspace and approved code. The GUI receives validated pixels, drawing commands and typed data. Explorer's adapter acts as a medium-integrity broker for its AppContainer child; low-integrity hosts that cannot create the sandbox fail closed. This changes APE's preview-host registration and requires the updated installer.
 
@@ -374,7 +418,10 @@ Attachments may remain in saved PDFs; they are not stripped or disinfected. Sign
 | `Ctrl+W` | Close tab |
 | `Ctrl+S` | Save |
 | `Ctrl+Shift+S` | Save as |
+| `Ctrl+Shift+M` | Toggle measurement tools |
 | `Ctrl+F` | Find text |
+| `Ctrl+Alt+F` | Open search options |
+| `F3` / `Shift+F3` | Next / previous search result |
 | `F3` / `Shift+F3` | Next / previous result |
 | `Ctrl+C` | Copy selected PDF text |
 | `Ctrl+A` | Select page text, when the PDF is focused |
@@ -394,6 +441,8 @@ Page deletion uses **Ctrl+Shift+Delete**, leaving the regular **Delete** key ava
 
 ## Command-line interface
 
+The CLI reads the language saved in **Tools → Preferences…** each time it starts. Click **Apply** or **OK** in the GUI, then run the next command in the same terminal. Help, results and application errors use the saved language. Command names, flags and values such as `up` and `down` stay the same in all four languages.
+
 ```powershell
 ape-pdf-cli examples/sample_document.pdf info
 ape-pdf-cli examples/sample_document.pdf rotate 1 -o rotated.pdf
@@ -401,7 +450,7 @@ ape-pdf-cli examples/sample_document.pdf extract "1,3-4" -o selection.pdf
 ape-pdf-cli examples/sample_document.pdf note 1 "Review this page" -o with_note.pdf
 ```
 
-The PDF engine does not import Qt and can be used independently of the interface.
+The CLI uses QtCore to read settings without starting a graphical session. If no language has been saved, it uses `APE_UI_LANGUAGE` (or the legacy `APEX_UI_LANGUAGE`) and defaults to Italian.
 
 The current product and launcher names are **APE PDF Studio**, `ape-pdf-studio`, `ape-pdf-cli`, and `python -m ape_pdf_studio`. The application package is `ape_pdf_studio`.
 The rename preserves saved settings, recent documents, and previously downloaded OCR models.
@@ -423,7 +472,7 @@ To refresh the README screenshots from a prepared Windows development environmen
 
 Document tests cover PDF/A metadata and signature structures, Info/XMP synchronization with preservation of translations/attachments/bookmarks, saving, undo/redo, closing, PNG/JPEG export, and DOCX conversion with scans, blank pages, and cancellation. Signature fixtures are synthetic detection structures without cryptographic validity. GUI tests require PySide6 and use Qt's `offscreen` platform and isolated preferences.
 
-This version has been checked on **Windows with Python 3.14, PySide6 6.12.0, pypdf 6.21.4, and pdf2docx 0.5.13**. Automated visual checks do not replace testing on your own display and documents.
+This version has been checked on **Windows with Python 3.14, PySide6 6.12.1, pypdf 7.4.2, and pdf2docx 0.5.13**. Automated visual checks do not replace testing on your own display and documents.
 
 OCR tests include real Italian, English, Spanish and French scans, bilingual recognition, visual and structural preservation, rotations/crops/UserUnit, Qt search and clipboard, saving and undo/redo, worker cancellation, and download verification. Set `TESSDATA_PREFIX` to the relevant models or place them in `.dev-deps/tessdata/` to enable actual recognition tests. Those tests are skipped if the required models are missing and never download models from the network.
 
@@ -440,39 +489,27 @@ src/
     assets/               Editable app icon: SVG, PNG, and Windows ICO
     locales/              English, Spanish, and French message catalogs
     core/
+      broker_editor.py    GUI and CLI access to isolated editor sessions
       editor.py           Revisions, annotations, and atomic saving
-      ocr.py              Local OCR and invisible text layers
-      document_info.py    PDF/A identification and signature data detection
-      metadata.py         Metadata inspection and Info/XMP synchronization
-      security.py         Input policy and preventive structural analysis
-      security_worker.py  Security worker with resource limits
-      worker_process.py   Source and compiled worker commands
-      worker_entry.py     Compiled worker dispatch
-      vector_page.py      Static SVG display lists and vector clipping
-      vector_worker.py    Vector page preparation in a separate process
-      docx_export.py      Local PDF-to-Word conversion and atomic writing
-      print_source.py     Private print snapshot
-      cli.py              Commands without Qt
-      localization.py     Translated messages without Qt dependencies
+      cli.py              Command-line interface
+      localization.py     Shared message catalogs
+      documents/          Metadata, signatures, attachments, OCR, conversion and recovery
+      editing/            Text, paragraphs, images, ink and page operations
+      forms/              Field detection, design, appearance and form filling
+      security/           PDF policy, static runtime, sandbox and private workspaces
+      workers/            Worker launchers, IPC protocols and isolated rendering
     ui/
       main_window.py      Commands, tabs, opening, and saving
-      document_tab.py     Navigation, search, thumbnails, and outline
-      pdf_view.py         Selection, clipboard, and asynchronous rendering
-      page_tiles.py       Visible-tile rendering at the current zoom
-      vector_pages.py     Vector cache and direct viewport drawing
-      thumbnails.py       Asynchronous thumbnails for visible pages
-      document_notice.py  Original-document notices and properties
-      properties_dialog.py  Document properties and metadata editing
-      content_dialogs.py  Note and text-edit dialogs
-      settings_dialog.py  Theme and interface language selection
       language.py         Language setup and Qt translations
-      page_number.py      Page number input and confirmation
       exports.py          PNG/JPEG rendering and Word export worker
-      ocr.py              OCR options and cancellable worker
-      printing.py         Print rendering and cancellable jobs
-      print_dialog.py     Print settings and preview
       icons.py            Application and vector toolbar icons
       theme.py            Shared interface themes
+      dialogs/            Document tools, properties, settings and licenses
+      drawing/            Freehand drawing, eraser and tool controls
+      forms/              On-page form filling and field designer
+      printing/           Print controls, preview and cancellable jobs
+      updates/            Release checks, confirmation and installation
+      viewer/             Tabs, navigation, rendering, thumbnails and inline text editing
 scripts/                  Build entry points and dependency inspection
   examples/               Synthetic sample PDF generators
   qa/                     Diagnostics, screenshots and bounded fuzzing
@@ -486,7 +523,7 @@ docs/assets/              README cover artwork
 
 ## References and licenses
 
-**APE PDF Studio is licensed under GNU AGPLv3 only**, copyright © 2026
+**APE PDF Studio is licensed under GNU AGPLv3 only**, copyright © 2027
 **GiancaGIS**. You may use, modify and redistribute it under the terms of the
 [full license](LICENSE), including the applicable source-sharing obligations.
 Third-party libraries retain their own licenses; see

@@ -5,7 +5,7 @@ import pytest
 
 from test_gui import app, text_pdf, window, wait_for
 from test_ocr import scan_pdf, tessdata, localized_scan
-from ape_pdf_studio.ui.ocr import OcrDialog, OcrJob
+from ape_pdf_studio.ui.dialogs.ocr import OcrDialog, OcrJob
 
 
 def test_ocr_dialog_validates_ranges(app, monkeypatch):
@@ -97,7 +97,7 @@ def test_job_cancellation_discards_result_and_cleans_temp(app, scan_pdf, tessdat
 
 
 def test_job_failed_start_reports_error_and_cleans_temp(app, scan_pdf, monkeypatch):
-    import ape_pdf_studio.ui.ocr as module
+    import ape_pdf_studio.ui.dialogs.ocr as module
     monkeypatch.setattr(module, "worker_command", lambda *_: ["C:/missing-python-for-ocr-test/python.exe"])
     job = OcrJob(scan_pdf)
     errors, completed = [], []
@@ -108,3 +108,26 @@ def test_job_failed_start_reports_error_and_cleans_temp(app, scan_pdf, monkeypat
     assert errors and "avviare" in errors[0]
     assert not job.snapshot.parent.exists()
     job.deleteLater()
+
+
+def test_temporary_search_ocr_does_not_edit_document(window, scan_pdf, tessdata, monkeypatch):
+    import ape_pdf_studio.ui.main_window as module
+    monkeypatch.setattr(OcrDialog, "exec", lambda self: (self.accept(), self.result())[1])
+    monkeypatch.setattr(module, "OcrJob", lambda *args, **kwargs: OcrJob(*args, cache_dir=tessdata, **kwargs))
+    original = scan_pdf.read_bytes()
+    window.open_pdf(scan_pdf)
+    tab = window.current
+    revision = tab.editor.path
+    window.focus_search()
+    window.search.setText("Documento")
+    wait_for(lambda: tab.search_model.state == "done")
+    assert 0 in tab.search_model.empty_pages
+    window.recognize_text(temporary=True)
+    wait_for(lambda: window._ocr_job is None, timeout=30000)
+    wait_for(lambda: tab.search_model.state == "done")
+    copy = tab.search_model.ocr_source
+    assert copy and copy.exists()
+    assert 0 in tab.search_model.by_page and tab.search_model.resultsOnPage(0)[0].rectangles()
+    assert tab.editor.path == revision and not tab.dirty and not tab.pdf.getAllText(0).text().strip()
+    window.close_search()
+    assert not copy.exists() and scan_pdf.read_bytes() == original

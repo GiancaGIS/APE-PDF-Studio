@@ -8,9 +8,9 @@ from pypdf import PdfWriter
 from pypdf.constants import UserAccessPermissions
 from pypdf.generic import DictionaryObject, NameObject
 
-from ape_pdf_studio.core.shell_metadata import HEADER, MAX_METADATA_BYTES, MAX_TEXT_CHARS
-from ape_pdf_studio.core.shell_worker import REQUEST
-from ape_pdf_studio.core.worker_process import worker_command
+from ape_pdf_studio.core.workers.shell_metadata import HEADER, MAX_METADATA_BYTES, MAX_TEXT_CHARS
+from ape_pdf_studio.core.workers.shell_worker import REQUEST
+from ape_pdf_studio.core.workers.worker_process import worker_command
 
 
 def decode_reply(reply):

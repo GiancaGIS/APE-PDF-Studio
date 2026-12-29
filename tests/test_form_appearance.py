@@ -13,8 +13,8 @@ from test_document_info import add_pdfa, add_signature
 from test_gui import app, text_pdf, window
 from test_pdf_forms import form_pdf
 from ape_pdf_studio.core.editor import PDFEditor
-from ape_pdf_studio.core.form_appearance import display_copy
-from ape_pdf_studio.core.print_source import PrintSource
+from ape_pdf_studio.core.forms.form_appearance import display_copy
+from ape_pdf_studio.core.documents.print_source import PrintSource
 from ape_pdf_studio.ui.exports import export_page_image
 
 

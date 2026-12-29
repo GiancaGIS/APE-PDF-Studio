@@ -5,17 +5,17 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
 from PySide6.QtCore import QPointF, QRectF, QSizeF
-from PySide6.QtGui import QPageLayout, QPageSize
+from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QFileDialog
 
 from test_gui import app, text_pdf, window, wait_for
 from ape_pdf_studio.core.errors import PDFOperationError
-from ape_pdf_studio.core.print_source import PrintSource
-from ape_pdf_studio.ui.print_dialog import PrintDialog
-from ape_pdf_studio.ui.printing import (
-    PrintJob, PrintOptions, copy_sequence, print_geometry, raster_plan, selected_pages,
+from ape_pdf_studio.core.documents.print_source import PrintSource
+from ape_pdf_studio.ui.printing.dialog import PrintDialog
+from ape_pdf_studio.ui.printing.job import (
+    PrintColors, PrintJob, PrintOptions, copy_sequence, print_geometry, raster_plan, selected_pages,
 )
 
 
@@ -190,6 +190,78 @@ def test_custom_dialog_preview_range_and_real_save(window, tmp_path, monkeypatch
         dialog.deleteLater()
 
 
+def test_color_filters_keep_paper_white_and_apply_threshold_after_compositing():
+    image = QImage(5, 1, QImage.Format.Format_RGBA8888)
+    samples = [QColor(0, 0, 0, 0), QColor(0, 0, 0, 64), QColor(127, 127, 127),
+               QColor(128, 128, 128), QColor(255, 255, 255)]
+    for i, sample in enumerate(samples):
+        image.setPixelColor(i, 0, sample)
+    original = image.copy()
+    result = PrintColors("binary").apply(image)
+    assert [result.pixelColor(i, 0).red() for i in range(5)] == [255, 255, 0, 255, 255]
+    assert PrintColors("binary", threshold=129).apply(image).pixelColor(3, 0) == QColor("black")
+    assert PrintColors(brightness=25).apply(image).pixelColor(3, 0).red() > 128
+    assert PrintColors(contrast=50).apply(image).pixelColor(1, 0).red() > 191
+    for mode in ("binary", "simulated", QPrinter.ColorMode.Color, QPrinter.ColorMode.GrayScale):
+        adjusted = PrintColors(mode, -40, -30).apply(image)
+        assert adjusted.pixelColor(0, 0) == adjusted.pixelColor(4, 0) == QColor("white")
+    assert image == original
+
+
+@pytest.mark.parametrize("brightness,contrast", [(0, 0), (20, 35)])
+def test_simulated_black_only_tints_neutrals(brightness, contrast):
+    colors = PrintColors("simulated", brightness, contrast)
+    samples = [QColor(name) for name in ("#ff0000", "#00ff00", "#0000ff", "#010102",
+                                         "#7f807f", "#fffeff", "#ffffff", "#000000", "#808080")]
+    image = QImage(len(samples), 1, QImage.Format.Format_RGB32)
+    for i, sample in enumerate(samples):
+        image.setPixelColor(i, 0, sample)
+    original = image.copy()
+    result = colors.apply(image)
+    assert image == original
+    for i, sample in enumerate(samples):
+        actual = result.pixelColor(i, 0)
+        assert actual == colors.vector_color(sample.rgb())
+        if sample in (QColor("black"), QColor("#808080")):
+            assert actual.red() < actual.green() < actual.blue()
+        else:
+            assert actual == sample
+
+
+def test_color_controls_reuse_preview_and_reset(window, monkeypatch):
+    dialog = PrintDialog(window.current, window)
+    dialog.show()
+    try:
+        dialog.printers.setCurrentIndex(0)
+        wait_for(lambda: dialog.preview.image is not None, 10000)
+        assert dialog.colors.count() == 4
+        initial = dialog.preview.image.copy()
+        monkeypatch.setattr(dialog.document, "render", lambda *args: pytest.fail("unexpected render"))
+        dialog.colors.setCurrentIndex(dialog.colors.findData("simulated"))
+        assert dialog.ink_notice.isVisible() and not dialog.threshold.isVisible()
+        assert dialog.preview.image != initial
+        dialog._configure_printer()
+        assert dialog.printer.colorMode() == QPrinter.ColorMode.Color
+        dialog.colors.setCurrentIndex(dialog.colors.findData("binary"))
+        assert dialog.threshold.isVisible() and not dialog.ink_notice.isVisible()
+        dialog.threshold.setValue(170)
+        dialog.brightness.setValue(10)
+        dialog.contrast.setValue(15)
+        assert dialog._options().colors == PrintColors("binary", 10, 15, 170)
+        dialog._driver_colors = [QPrinter.ColorMode.Color]
+        dialog._configure_printer()
+        assert dialog.printer.colorMode() == QPrinter.ColorMode.Color
+        assert dialog._options().colors.mode == "binary"
+        dialog.reset_colors.click()
+        assert dialog._options().colors == PrintColors(dialog.colors.itemData(dialog._default_color))
+        assert dialog.preview.image == initial
+        assert not dialog.reset_colors.isEnabled()
+        assert not dialog._debounce.isActive()
+    finally:
+        dialog.done(dialog.result())
+        dialog.deleteLater()
+
+
 def test_dialog_current_view_and_grayscale_preview(window):
     dialog = PrintDialog(window.current, window)
     try:
@@ -204,6 +276,55 @@ def test_dialog_current_view_and_grayscale_preview(window):
     finally:
         dialog.done(dialog.result())
         dialog.deleteLater()
+
+
+@pytest.mark.parametrize("images", [False, True])
+@pytest.mark.parametrize("colors", [
+    PrintColors(brightness=20, contrast=15), PrintColors(QPrinter.ColorMode.GrayScale),
+    PrintColors("binary", threshold=160), PrintColors("simulated"),
+])
+def test_print_filters_match_preview_on_color_device(app, tmp_path, images, colors):
+    import pymupdf
+    source = tmp_path / "patches.pdf"
+    samples = [QColor(0, 0, 0), QColor(30, 70, 180), QColor(150, 150, 150), QColor(220, 220, 220)]
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=400, height=600)
+        for i, sample in enumerate(samples):
+            page.draw_rect((i * 100, 0, (i + 1) * 100, 600), color=None, fill=sample.getRgbF()[:3])
+        pdf.save(source)
+    before = source.read_bytes()
+    document = QPdfDocument()
+    document.load(str(source))
+    printer = pdf_printer()
+    printer.setColorMode(QPrinter.ColorMode.Color)
+    output = tmp_path / "result.pdf"
+    job = PrintJob(document, source, printer, [0], PrintOptions(images=images, dpi=150, colors=colors),
+                   output=output)
+    done, errors = [], []
+    job.finished.connect(lambda: done.append(True))
+    job.failed.connect(errors.append)
+    job.start()
+    wait_for(lambda: done or errors, 15000)
+    document.close()
+    assert not errors
+    with pymupdf.open(output) as printed:
+        assert bool(printed[0].get_images()) == images
+        pixels = printed[0].get_pixmap()
+        for i, sample in enumerate(samples):
+            expected = QImage(1, 1, QImage.Format.Format_RGB32)
+            expected.fill(sample)
+            rgb = colors.apply(expected).pixelColor(0, 0).getRgb()[:3]
+            actual = pixels.pixel(round((i + .5) * pixels.width / 4), pixels.height // 2)
+            assert actual == pytest.approx(rgb, abs=2)
+            if colors.mode == "simulated" and i == 0:
+                assert 0 < actual[0] < actual[1] < actual[2] < 40
+            if colors.mode == "simulated" and i == 1:
+                assert actual == pytest.approx((30, 70, 180), abs=2)
+            if colors.mode == "simulated" and i == 2:
+                assert actual[0] < actual[1] < actual[2]
+            if colors.mode == "binary":
+                assert actual == ((0, 0, 0) if i < 3 else (255, 255, 255))
+    assert source.read_bytes() == before
 
 
 @pytest.mark.parametrize("images", [False, True])
@@ -234,6 +355,34 @@ def test_output_grayscale_is_applied_to_colors(app, tmp_path, images):
         assert max(abs(r - b) for r, b in zip(pixels[0::3], pixels[2::3])) <= 1
         assert min(pixels) < 200
     document.close()
+
+
+def test_binary_print_composites_translucent_content_before_filtering(app, tmp_path):
+    import pymupdf
+    source = tmp_path / "transparent.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=400, height=600)
+        for x, opacity in [(0, .25), (200, .75)]:
+            page.draw_rect((x, 0, x + 200, 600), color=None, fill=(0, 0, 0), fill_opacity=opacity)
+        pdf.save(source)
+    document = QPdfDocument()
+    document.load(str(source))
+    output = tmp_path / "threshold.pdf"
+    printer = pdf_printer()
+    printer.setColorMode(QPrinter.ColorMode.GrayScale)
+    job = PrintJob(document, source, printer, [0], PrintOptions(dpi=150, colors=PrintColors("binary")),
+                   output=output)
+    done, errors = [], []
+    job.finished.connect(lambda: done.append(True))
+    job.failed.connect(errors.append)
+    job.start()
+    wait_for(lambda: done or errors, 15000)
+    document.close()
+    assert not errors
+    with pymupdf.open(output) as printed:
+        pixels = printed[0].get_pixmap()
+        assert pixels.pixel(pixels.width // 4, pixels.height // 2) == (255, 255, 255)
+        assert pixels.pixel(3 * pixels.width // 4, pixels.height // 2) == (0, 0, 0)
 
 
 def test_vector_fallback_keeps_embedded_images(app, tmp_path):
@@ -342,7 +491,7 @@ def test_blank_back_keeps_duplex_copies_separate(app, text_pdf, tmp_path):
 
 def test_vector_cleanup_retries_transient_windows_lock(app):
     import tempfile
-    from ape_pdf_studio.ui.vector_pages import VectorPages
+    from ape_pdf_studio.ui.viewer.vector_pages import VectorPages
     temp = tempfile.TemporaryDirectory(prefix='apex_test_print_')
     path = Path(temp.name)
     calls = []
